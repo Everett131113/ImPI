@@ -3,10 +3,10 @@
 **Impor Package Index** —— Impor (I++) 的包仓库。
 
 ```
-impor install calc
+impor install impor_httpd
 ```
 
-装完在任何目录 `import calc` 就能用。
+装完在任何目录 `import impor_httpd` 就能用。
 
 ## 用起来
 
@@ -27,11 +27,83 @@ impor uninstall <包名>   # 卸载
 
 ## 里面有什么
 
+24 个包，全部是能跑起来的东西，不是语法样例。装完都能直接 `import` 调用。
+
+### 服务器与后端
+
 | 包 | 说明 |
 |---|---|
-| `calc` | 四则运算 + 幂，最小可用范例，想学怎么写库就看它 |
+| `impor_httpd` | 完整的静态 HTTP 服务器，从 `listen` 到路由到文件，全在 `.impor` 里 |
+| `impor_httpbin` | HTTP bin 参考应用，路由与响应构造复用 `std/http` |
+| `impor_binhttp` | 用 winsock 裸 `send` 发图片和任意二进制，验证传输层不被 NUL 截断 |
+| `impor_registry` | 用 Impor 自己写的包源服务端，把 `index.json` 和归档下载两条协议都实现了 |
+| `impor_supervise` | 探活、卡死判定、退避重启、优雅停机，给长跑进程当那根绳 |
 
-`index.json` 是全部包的名单，每个 `<包名>-<版本>.zip` 是包本体。
+### 页面与交互
+
+| 包 | 说明 |
+|---|---|
+| `impor_browser_dom` | 从 Impor 读回页面 DOM 状态，并持续接收页面事件 |
+| `impor_wasm_dom` | 由 `.impor` 直接生成带 import 节的 WASM，能进出 DOM |
+| `impor_frontend` | 状态写 localStorage 并在启动时恢复，多输入框批量读回 |
+| `impor_todo` | 表单提交、列表渲染、局部刷新、删除同步的完整闭环 |
+| `impor_ui` | UI 组件演示，控件与布局怎么摆 |
+
+### 构建与工具
+
+| 包 | 说明 |
+|---|---|
+| `impor_ssg` | 把 `content/*.md` 加模板渲染成 `_site/*.html` 的静态站点生成器 |
+| `impor_studio` | 一个 exe 里跑完数据库、聚合和网页，双击就能用 |
+| `impor_action` | 扫描目录里的 `.impor` 统计行数，编译成独立 exe 当 CI 检查 |
+| `impor_bench` | 基准与压测脚本组，量语言和运行时的真实耗时 |
+
+### 数据与报表
+
+| 包 | 说明 |
+|---|---|
+| `impor_sqlite_report` | CSV → SQLite（Windows 自带 `winsqlite3.dll`）→ 按区域聚合 → HTML 报表 |
+| `inspection_report` | 读 CSV 检测数据生成单文件 HTML 报告，可直接打印成 PDF |
+| `device_log_cleaner` | 把 PLC / HMI / 变频器各不相同的日志统一成可排序、可过滤的 CSV |
+| `site_checklist` | 逐项引导填写、自动判定合格与否、出可签字打印的 HTML 记录 |
+
+### 工业现场
+
+| 包 | 说明 |
+|---|---|
+| `modbus_poll` | 连一台 Modbus TCP 设备读寄存器，打印成表并存 CSV |
+
+### 日常与游戏
+
+| 包 | 说明 |
+|---|---|
+| `impor_focus` | 25 分钟专注 + 5 分钟休息的计时器，作者每天真在用 |
+| `game_2048` | 终端版 2048，含合并、移动与随机生成 |
+| `guess` | 猜数字，验证输入输出与分支循环 |
+| `snake` | 终端版贪吃蛇，含撞墙判定与计分 |
+
+### 拿来当库用
+
+| 包 | 说明 |
+|---|---|
+| `calc` | 四则运算 + 幂，最小的「能装、能 import、能被别人用」范例 |
+| `strutil` | 字符串小工具：重复、左右填充、反转、字符计数、画 ASCII 框（审核中） |
+
+## 索引长什么样
+
+`index.json` 是全部包的名单，每个 `<包名>-<版本>.zip` 是包本体。一个版本条目：
+
+```json
+{
+  "url": "impor_httpd-1.0.0.zip",
+  "sha256": "72806c32...",
+  "description": "从 listen 到路由到静态文件的完整 HTTP 服务器",
+  "entry": "server.impor",
+  "module": "impor_httpd"
+}
+```
+
+`description` / `entry` / `module` 是给人看和给页面渲染用的，`pkgmgr` 安装时只读 `url` 和 `sha256`，多出来的字段不影响安装。
 
 ## 想投自己的包
 
@@ -45,6 +117,6 @@ impor uninstall <包名>   # 卸载
 
 ## 规则
 
-装上就能在任何目录 `import`，等于在别人电脑上执行代码。所以每个包都会过审：入口能 import、没有干坏事的代码、版本号合规。
+装上就能在任何目录 `import`，等于在别人电脑上执行代码。所以每个包都会过审：入口能 import、没有干坏事的代码、版本号合规、`description` 写清楚是干什么的。
 
 MIT License
