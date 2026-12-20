@@ -1,0 +1,459 @@
+{
+  "count": 24,
+  "generated": "2026-12-20 16:04:13",
+  "packages": {
+    "calc": {
+      "color": "#0ea5e9",
+      "desc": "最小的标准 Impor 库包：加、减、乘、除、乘方五个函数。演示库该怎么写、怎么发布、怎么被 import。",
+      "emoji": "🧮",
+      "entry": "calc.impor",
+      "home": "apps/impor_store/examples/calc",
+      "kind": "lib",
+      "name": "calc",
+      "readme": "# 四则运算库（标准 Impor 库包范例）\n\n这是最小的一个「能装、能 import、能被别人用」的库。\n\n## 结构\n\n```\ncalc/\n  impor.toml    工程清单\n  calc.impor    实现（文件名必须和包名一致，import 才找得到）\n  README.md\n```\n\n## 用\n\n```impor\nimport calc\nprint(calc.add(2, 3))\n```\n\n## 发布到公共源\n\n```powershell\npython -m impor pkg pack calc\n```\n\n打出 `dist/calc-1.0.0.zip` 后提交到包仓库即可。",
+      "screenshot": null,
+      "sha256": "769f4be34d2f909887f49070b98a07e29ba070d0cd15fe2c7dc1815694f1a146",
+      "size": 1083,
+      "tags": [
+        "示例",
+        "库"
+      ],
+      "title": "计算库 · 库包范例",
+      "version": "1.0.0"
+    },
+    "device_log_cleaner": {
+      "color": "#65a30d",
+      "desc": "把设备原始日志去噪、按规则清洗成可用记录，适合做现场数据的预处理。",
+      "emoji": "🧹",
+      "entry": "device_log_cleaner.impor",
+      "home": "apps/device_log_cleaner",
+      "kind": "tool",
+      "name": "device_log_cleaner",
+      "readme": "# device_log_cleaner —— 设备日志清洗器\n\n把 PLC / HMI / 上位机 / 变频器 各吐各的日志，统一成一份能排序、能过滤、能统计的 CSV。\n\n**为什么需要**：现场排故时手里通常是一堆 `.log`，时间格式各不相同，级别写法五花八门（`[ERROR]` / `WARN:` / `E` / `错误` / `Alarm`）。想回答「这台设备一晚上报了多少次通讯超时」这种问题，现在的做法是记事本里 Ctrl+F 一条条数。\n\n## 用法\n\n```powershell\napps\\device_log_cleaner\\device_log_cleaner.exe                      # 扫当前目录所有 .log/.txt\napps\\device_log_cleaner\\device_log_cleaner.exe a.log b.log          # 指定文件\napps\\device_log_cleaner\\device_log_cleaner.exe samples\\             # 一个目录\napps\\device_log_cleaner\\device_log_cleaner.exe a.log -o 结果.csv\n```\n\n## 输出\n\n**`clean.csv`**\n\n```csv\n时间,级别,来源,消息\n2026-12-15 08:00:01,ERROR,plc-mixed.log,[ERROR] PLC comm timeout addr=40001\n2026-12-15 08:00:09,WARN,plc-mixed.log,WARN: Modbus CRC error (unit 3)\n```\n\n**`summary.txt`**：级别计数 + 重复出现最多的消息模式 Top 15。\n\n## 两个关键设计\n\n**1. 级别只认「行首前缀」，不扫全文。**\n\n第一版用 `has(整行, \"ERROR\")`，结果 `WARN: Modbus CRC error (unit 3)` 被判成 ERROR——正文里那个 error 是消息的一部分，不是级别。按级别过滤时会凭空多出一批不存在的错误，排故方向直接跑偏。\n\n现在的规则：先看行首是不是 `[ERROR` / `ERROR` / `WARN` / `ALARM` / `E ` / `W ` 这类前缀，认不出才退回到全文关键词。\n\n**2. 消息聚类时把数字归一成 `#`。**\n\n`timeout addr=40001` 和 `timeout addr=40002` 算同一类，否则摘要里全是只出现一次的条目，等于没摘要。\n\n## 时间格式识别\n\n| 格式 | 例子 | 支持 |\n|---|---|---|\n| `YYYY-MM-DD HH:MM:SS` | `2026-12-15 08:00:01` | ✅ |\n| `YYYY/MM/DD HH:MM:SS` | `2026/12/15 08:00:09` | ✅ |\n| `[YYYY-MM-DD HH:MM:SS]` | `[2026-12-15 08:00:18]` | ✅ |\n| 带毫秒 | `08:00:18.123` | ✅（毫秒丢弃） |\n| `MM-DD HH:MM:SS` | `12-15 08:00:05` | ✅（年份补 `????`） |\n| `YYYYMMDD HHMMSS` | `20261215 080039` | ❌ 无分隔符，会丢弃并计数 |\n\n没有时间戳的非空行**丢弃并计数**，不猜它属于上一条——猜错比丢掉更糟：排故时看到一条被拼错设备号的记录，会往完全错误的方向查。\n\n## 实测（2026-12-16）\n\n输入 `samples/plc-mixed.log`（17 行，混 4 种时间格式 + 1 行续行）+ `samples/inverter.log`（8 行）：\n\n```\nplc-mixed.log ： 16 条\ninverter.log ： 8 条\n已写入 clean.csv（24 条记录，1539 字节）\n\n级别分布：FATAL 1  ERROR 6  ALARM 1  WARN 5  INFO 7  DEBUG 4\n\n重复出现最多的消息模式\n  3 次  [ERROR] PLC comm timeout addr=#\n  3 次  [DEBUG] 温度采样 #.#C\n  2 次  WARN: Modbus CRC error (unit #)\n  2 次  E 温度超限 CH#=#.# 上限=#\n  2 次  [WARN] 变频器# 电流偏高 #.#A\n```\n\n16 + 8 = 24，`plc-mixed.log` 的 17 行里有 1 行是无时间戳续行（被丢弃）。\n级别计数合计 1+6+1+5+7+4 = 24，与记录数一致。\n\n## 限制\n\n1. **不做正则**。现场日志格式就那么几种，字符级扫描写死反而更稳，也更容易看出为什么没匹配上。遇到新格式加一段识别代码即可。\n2. **不认 UTF-16 / GBK 日志**。`fileread` 按 UTF-8 读，Windows 老设备用 GBK 写的日志会出现乱码（不报错，只是显示乱）。\n3. **聚类是 O(n²) 两层循环**。几千行完全够用；十万行以上会明显变慢。用字典能降到 O(n)，但要处理键顺序问题，暂时没换。\n4. **CSV 里逗号被替换成中文逗号**，避免列错位。代价是原始消息不能逐字还原。\n\n## 重新编译\n\n```powershell\nimpor\\imporc.exe build apps\\device_log_cleaner\\device_log_cleaner.impor -o apps\\device_log_cleaner\\device_log_cleaner.exe\n```",
+      "screenshot": null,
+      "sha256": "aaa2c6f6f81a5f29dd6b21c5dea5394191de9410989575de56a2582a6756ddac",
+      "size": 14119,
+      "tags": [
+        "运维",
+        "数据"
+      ],
+      "title": "设备日志清洗",
+      "version": "1.0.0"
+    },
+    "game_2048": {
+      "color": "#f97316",
+      "desc": "经典 2048，用 .impor 实现合并、移动与随机生成。",
+      "emoji": "🔢",
+      "entry": "game_2048.impor",
+      "home": "examples/game_2048.impor",
+      "kind": "game",
+      "name": "game_2048",
+      "readme": "经典 2048，用 .impor 实现合并、移动与随机生成。",
+      "screenshot": null,
+      "sha256": "91cf0b9a1b4b113781c8ea0f1783a8e11c0dec255d9ea0e64fa5c2bf89d5b412",
+      "size": 2011,
+      "tags": [
+        "游戏"
+      ],
+      "title": "2048",
+      "version": "1.0.0"
+    },
+    "guess": {
+      "color": "#db2777",
+      "desc": "最经典的入门交互程序，验证输入输出与分支循环。",
+      "emoji": "🎲",
+      "entry": "guess.impor",
+      "home": "examples/guess.impor",
+      "kind": "game",
+      "name": "guess",
+      "readme": "最经典的入门交互程序，验证输入输出与分支循环。",
+      "screenshot": null,
+      "sha256": "444c68241c8f5f0a7752fadd2f410bc7cbd4d9ce8366a96931fe68f3a45f6c02",
+      "size": 915,
+      "tags": [
+        "游戏",
+        "入门"
+      ],
+      "title": "猜数字",
+      "version": "1.0.0"
+    },
+    "impor_action": {
+      "color": "#334155",
+      "desc": "零依赖的 CI 动作：在流水线里直接调 Impor 做构建与检查。",
+      "emoji": "🤖",
+      "entry": "main.impor",
+      "home": "apps/impor_action",
+      "kind": "tool",
+      "name": "impor_action",
+      "readme": "# Impor Action（零依赖 GitHub Action）\n\n`impor_action.exe` 由 Impor 自己编译，运行时不依赖 Python / Node。\n它扫描指定目录里的 `.impor` 文件，统计行数，并在以下情况失败：\n\n- 目录里没有任何 `.impor` 文件\n- 存在空文件\n- 存在 `async def` / `await ` 这类本版本明确拒绝的写法\n\n## 在 workflow 里用\n\n```yaml\n- uses: Everett131113/impor-lang/apps/impor_action@main\n  with:\n    path: examples\n```\n\n## 本地跑\n\n```bash\nimpor_action.exe examples\n```\n\n重建 exe：\n\n```bash\npython Impor.py build apps/impor_action/main.impor -o apps/impor_action/impor_action.exe\n```\n\n## 边界\n\n- 只支持 Windows runner（exe 是 Windows 产物）。\n- 递归深度上限 8 层，避免异常目录结构把 action 拖死。\n- 不做完整语法检查；完整检查用 `python Impor.py check <file>`。",
+      "screenshot": null,
+      "sha256": "c7091dbf057aad2866381f7b61be0a02aa9ef8206551f5a235d60c0179c00469",
+      "size": 2411,
+      "tags": [
+        "开发",
+        "CI"
+      ],
+      "title": "GitHub Action",
+      "version": "1.0.0"
+    },
+    "impor_bench": {
+      "color": "#22c55e",
+      "desc": "一组基准脚本（bench / soak），用来量语言与运行时的实际耗时，不靠感觉下结论。",
+      "emoji": "📈",
+      "entry": "bench.impor",
+      "home": "apps/impor_bench",
+      "kind": "tool",
+      "name": "impor_bench",
+      "readme": "一组基准脚本（bench / soak），用来量语言与运行时的实际耗时，不靠感觉下结论。",
+      "screenshot": null,
+      "sha256": "3168fde3d52d51b3f42d0acf73d06327368309bf8045fe6aaa1474504c45baf7",
+      "size": 14805,
+      "tags": [
+        "开发",
+        "性能"
+      ],
+      "title": "基准测试",
+      "version": "1.0.0"
+    },
+    "impor_binhttp": {
+      "color": "#06b6d4",
+      "desc": "走真二进制协议收发，验证 Impor 能在字节层面对接 HTTP，而不是只拼字符串。",
+      "emoji": "🔌",
+      "entry": "server.impor",
+      "home": "apps/impor_binhttp",
+      "kind": "service",
+      "name": "impor_binhttp",
+      "readme": "# apps/impor_binhttp — 纯 .impor 发真二进制（v5.12.0）\n\n这个应用回答一个问题：**Impor 到底能不能发图片/任意二进制，而不是只能发文本？**\n\n结论：能。整个过程没有一个 `.py` / `.c` / `.js` 源文件参与，全部是 `.impor` 代码 + 系统 DLL 的 FFI。\n\n## 它怎么做到的\n\n| 层 | 文件 | 干的事 |\n| --- | --- | --- |\n| 内存 | `impor/std/mem.impor` | `VirtualAlloc` 申请内存，`memset(addr, byte, 1)` 逐字节写任意 0..255，`save_buf/save_ints` 把内存落盘 |\n| 网络 | `impor/std/netbin.impor` | winsock 直接用 `send(fd, 地址, 长度, 0)`，绕开 `cstr`，任意 NUL / 高位字节都能发 |\n| 应用 | `apps/impor_binhttp/server.impor` | 监听 127.0.0.1:18100，`Content-Length` 用真实字节数，图片按原始字节流发出 |\n\n为什么原来的 `std/socket` 不行：它的 `send` 走 `cstr`，字符串遇到第一个 `0x00` 就断，PNG 里全是 0x00，所以必定截断。\n\n## 跑起来\n\n```powershell\ncd \"C:\\Users\\41482\\Desktop\\Impor_Master_Files\\ImporWorkAI\\Impor 5.2.0\"\npython Impor.py run apps\\impor_binhttp\\server.impor\n```\n\n然后浏览器打开 <http://127.0.0.1:18100/>，会看到一张 PNG 图片被正常渲染。\n\n## 路径与验收\n\n- `/` ：UTF-8 HTML 页（含 `<img src='/shot.png'>`）\n- `/shot.png` ：`public/shot.png` 的原始字节（20,798 B）\n- `/bytes.bin` ：`0x00` 到 `0xFF` 共 256 字节（专门验证 NUL 不被截断）\n- 其它：404\n\n## 本机实测记录（2026-11-29）\n\n```text\n源  20798B  sha=19D4FFCAC78EB4978C2BC2B6ACB33F6144B2B6103A8DB3715B17E4DB3251195F\n收  20798B  sha=19D4FFCAC78EB4978C2BC2B6ACB33F6144B2B6103A8DB3715B17E4DB3251195F\nPNG 字节逐字节一致 = True\n\nbytes.bin 长度=256  前16=00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f  末4=fc fd fe ff\n```\n\n浏览器侧也验过：WebView2 打开 `http://127.0.0.1:18100/` 后页面里的图片正常显示，截图见 `_shot.png`。\n\n## 已知边界（诚实说明）\n\n- FFI 只能把值**写进**内存，没有“把内存读成整数”的导出函数。所以要解析请求内容，只能 `recv` → `WriteFile` 落盘 → `fileread` 当文本读（HTTP 请求头是 UTF-8，够用）。\n- 目前是**阻塞单线程** accept 循环，适合演示与小流量；高并发请配合 5.10.0 的 `bindings/socket`（它走 C 绑定，支持 worker 池，但发不了二进制）。\n- 端口写死 18100，如需改端口改 `server.impor` 顶部的常量。\n\n## 目录\n\n```text\napps/impor_binhttp/\n├── server.impor        服务本体\n├── public/shot.png     要发的二进制素材（20,798B）\n├── deploy/             交给 nginx 做 TLS 的配置与脚本\n└── _shot.png           浏览器渲染取证截图（非发布必需）\n```\n\n## 需要登记 FFI 白名单\n\n`netbin`/`mem` 用的是系统 DLL 绝对路径，需要在项目根 `.impor/ffi_allow.json` 里登记库名（见发布包内该文件）。缺一行就会报 `FFIAccessError`。",
+      "screenshot": "_shot.png",
+      "sha256": "f2d7626a9534b897f50124558f9c7e1514f2d43a1d4287d8962440e6f161561f",
+      "size": 70808,
+      "tags": [
+        "网络",
+        "底层"
+      ],
+      "title": "二进制 HTTP",
+      "version": "1.0.0"
+    },
+    "impor_browser_dom": {
+      "color": "#0891b2",
+      "desc": "证明前端「能读 DOM + 能跑事件循环」的最小应用，适合当 WebView 宿主调试起点。",
+      "emoji": "🔍",
+      "entry": "read_dom.impor",
+      "home": "apps/impor_browser_dom",
+      "kind": "lib",
+      "name": "impor_browser_dom",
+      "readme": "# apps/impor_browser_dom — 前端「能读 DOM + 能跑事件循环」（v5.13.0）\n\n这一版补的是前端最短路径的最后一块：**不是「能不能写页面」，而是「Impor 能不能读回页面的状态、能不能持续收到页面事件」**。\n\n- 页面：`index.html`，纯 HTML/CSS/JS，没有任何 Impor 专用框架。\n- 驱动：`read_dom.impor`，纯 .impor。\n- 通道：`std/browser.impor`（新模块）→ `std/ui` → WebView2 宿主的命名管道。\n\n页面里只多了一行东西：`std/browser.impor` 注入的代理 `window.__imp`（一个 IIFE）。宿主本身、页面协议都没改：宿主仍然是「管道里来一行，就 `ExecuteScriptAsync` 一行」。\n\n## 怎么跑\n\n```powershell\ncd \"C:\\Users\\41482\\Desktop\\Impor_Master_Files\\ImporWorkAI\\Impor 5.2.0\"\npython Impor.py run apps\\impor_browser_dom\\read_dom.impor\n```\n\n跑完会打印 6 条 PASS，并在 `C:\\TempShots\\impor_browser_dom.png` 留一张宿主截图（10 秒后自动截）。\n\n跑之前最好清一下可能残留的宿主：\n\n```powershell\nGet-Process impor_webview_host -ErrorAction SilentlyContinue | Stop-Process -Force\n```\n\n## 它验证了什么\n\n| # | 能力 | 实测结果 |\n|---|------|----------|\n| 1 | 读文本 `read_text(\"#title\")` | `这张卡片的标题会被 Impor 读回去` |\n| 2 | 读属性 `read_attr(\"#badge\",\"data-n\")` | `7` |\n| 3 | 数节点 `count(\"li.item\")` | `3` |\n| 4 | 读子 HTML `read_html(\"#badge\")` | `等级 ` |\n| 5 | 页面侧事件循环：页内 `setInterval` 数数，值变就推事件 | `0→1→2→3`（Impor 侧 `tick()` 收到） |\n| 6 | Impor 侧分发：`click` → `routes[\"#btn\"]` → 处理函数真的被调 | `收到 1 个事件` |\n\n截图里 `#log` 那两行是 Impor 自己写回去的，等于「读回来 → 判断 → 写回去」整条闭环都通了。\n\n## API（`std/browser.impor`）\n\n```impor\nimport std.browser as br\n\nvar c = br.connect(\"我的管道名\", 8000)      # 连宿主 + 注入代理（会等页面导航完成）\nbr.read_text(c, \"#title\", 1200)             # 读 textContent\nbr.read_attr(c, \"#badge\", \"data-n\", 1000)   # 读属性\nbr.read_html(c, \"#badge\", 1000)             # 读 innerHTML\nbr.read_value(c, \"#input\", 1000)            # 读表单 value\nbr.count(c, \"li.item\", 1000)                # 数节点\n\nbr.every(c, \"#counter\", 120)                # 页面侧定时器：文本变了就推 {k:'ev',sel,ev:'change',v}\nbr.on(c, \"#btn\", \"click\")                   # 注册 DOM 事件\nbr.click(c, \"#btn\")                         # 让页面自己点一下\n\nvar e = br.tick(c, 1200)                    # Impor 侧事件循环：取一个事件（先吐缓冲）\nbr.dispatch(c, {\"#btn\": on_click, \"#counter\": on_change}, 900)   # 按 sel 分发给函数\n```\n\n## 两个坑（都踩过，别重复）\n\n1. **字符串拼接绝对不能跨行加 `+`。** 这个语言会在行尾把语句截断，`var par = \"A\"\\n + \"B\"` 里的 `\"B\"` 会被当成另一条表达式丢掉。表现极其误导：宿主起来了、窗口标题都对，但 `--pipe` 参数根本没传进去，于是永远连不上管道。要么写成一行，要么用 `arrappend` + `strjoin` 拼（本模块的 `_agent_js()` 就是后者）。\n2. **注入代理要等页面导航完成。** 连上管道就立刻注入，会落到 `about:blank`；页面一导航，代理就没了。`br.connect()` 里做了「反复注入 + 等一句 ack」，最多 6 秒，别把这个循环删了。\n\n另外：宿主截图路径和 `--html` 相对路径都别带中文/空格；`--shot-delay` 要大于脚本自己的等待时间，否则截图还没生成进程就退了。",
+      "screenshot": "_shot.png",
+      "sha256": "953a56d888556e8831378724f68cb33e852c97d92f897d0bd98ca890a734f753",
+      "size": 35198,
+      "tags": [
+        "前端",
+        "底层"
+      ],
+      "title": "DOM 读取",
+      "version": "1.0.0"
+    },
+    "impor_focus": {
+      "color": "#ef4444",
+      "desc": "番茄钟式专注计时，带界面与计时逻辑，是最早跑通「界面 + 逻辑」双闭环的应用之一。",
+      "emoji": "⏱️",
+      "entry": "focus.impor",
+      "home": "apps/impor_focus",
+      "kind": "app",
+      "name": "impor_focus",
+      "readme": "# Impor 专注计时器\n\n这是 Impor 3.6.17 的“第一个真实用户工具”，不是演示，也不是语法样例。\n\n目标只有一个：作者每天写作业/看书时真的会双击打开它，用一个 25 分钟专注、5 分钟休息的计时器，并且第二天还能看到昨天的记录。\n\n## 3.6.17：一次真实 25 分钟跑出来的四个摩擦\n\n15:58:18 用真实 `clock()` 开始 25 分钟，任务名“3.6.17 真实专注”，到 16:23:18 走完整个完成路径并写入 1 条记录。这次跑的是 3.6.16 代码副本、隔离在 `_dogfood25b_home`，所以拿到的是“真用旧版会碰到什么”；3.6.17 自身的完成路径另用 1 分钟段验证。这次不是看一眼代码，是让窗口真的跑满一轮。四个实际摩擦：\n\n1. **专注时只看到 `24:59`，不知道几点结束**：25 分钟要自己在脑子里加，切回来时还得重新算。现在计时卡片右侧固定显示“结束 HH:MM”；暂停后显示“还剩 mm:ss”。\n2. **完成时窗口不回来，只有一声 `bell()`**：如果人正在别的窗口里，声音很容易被忽略，回头才发现已经过了几分钟。现在完成时会把窗口从最小化恢复、提升到前面并临时置顶 5 秒；5 秒后恢复用户原来的置顶设置。没有加托盘、系统 Toast 或后台常驻。\n3. **关掉窗口会丢掉当前这一轮**：实测运行 8 秒后关闭，`history.json` 仍是空的，只有完成的轮次才算记录。现在关窗会把任务名、剩余秒数、专注/休息设置写进 `state.json`；重新打开显示“上次未完成 · 任务 · 还剩 24:52”，按钮变成“继续”。\n4. **第二天打开只看到“今天还没有记录”**：昨天的分钟数、段数、最后一轮任务名全部消失。现在统计卡固定显示“昨天 X 分钟 · Y 段 · 最后一轮 任务 N 分钟”；今天没有记录时，历史列表直接列出昨天最多 3 条，前缀“昨天”。\n\n## 它做什么\n\n- 25 / 5 分钟专注与休息，可改成 1–120 分钟\n- 开始、暂停、继续、重置、跳过；专注中显示结束时刻\n- 给这一轮起一个任务名（默认“作业”），开始后锁定到这一轮，完成后写入记录\n- 今日专注总分钟数、完成段数、最近 6 条今日记录\n- 昨天总分钟/段数/最后一轮任务；今天无记录时直接列出昨天最近 3 条\n- 完成时把窗口带回前面，临时置顶 5 秒\n- 置顶窗口\n- 空格开始/暂停，Esc 重置\n- 关闭窗口保存已完成记录，并保留当前未完成一轮，下次可继续\n- 记录存放在 `%USERPROFILE%\\.impor_focus\\history.json`，未完成状态在 `state.json`\n\n## 运行\n\n在仓库根目录：\n\n```powershell\nD:\\编程软件\\python3.11\\python.exe Impor.py run apps\\impor_focus\\focus.impor\n```\n\n无窗口自检：\n\n```powershell\nD:\\编程软件\\python3.11\\python.exe Impor.py run apps\\impor_focus\\focus.impor --selftest\n```\n\n输出 `SELFTEST OK` 表示格式化、统计、JSON 往返都正常。\n\n隐藏窗口的 GUI 冒烟测试（会实际走一遍“开始 → 暂停”）：\n\n```powershell\nD:\\编程软件\\python3.11\\python.exe Impor.py run apps\\impor_focus\\focus.impor --smoke-gui\n```\n\n输出 `GUI SMOKE OK`。\n\n## 构建 Windows 双击程序\n\n```powershell\nD:\\编程软件\\python3.11\\python.exe Impor.py compile apps\\impor_focus\\focus.impor -o _focus3617.py\n$icon = (Resolve-Path impor\\assets\\icons\\impor.ico).Path\nD:\\编程软件\\python3.11\\python.exe -m PyInstaller --onefile --noconsole --noconfirm --clean --name \"Impor专注计时器\" --icon $icon --distpath apps\\impor_focus --workpath _build_focus3617 --specpath _build_focus3617 _focus3617.py\n```\n\n`--icon` 必须传绝对路径：`--specpath` 会把相对路径按 spec 目录解析，容易报 `Icon input file ...\\_build_focus3616\\impor/assets/icons/impor.ico not found`。\n\n产物是 `apps\\impor_focus\\Impor专注计时器.exe`，双击即可打开窗口，不弹控制台。已实测双击启动、按空格开始、倒计时从 `25:00` 走到 `24:57`、Alt+F4 关闭后生成 `%USERPROFILE%\\.impor_focus\\history.json`。\n\nTk 单文件 exe 大约 11–12 MB。它换来的是一台没装 Python 的 Windows 也能直接双击运行；这不是 C 后端 108 KB 的量级，但小工具的体积优先级低于“真能打开一个窗口”。\n\n## 这一版暴露/确认的 Impor 使用问题\n\n写这个工具时真实卡住或绕开的地方，按出现顺序：\n\n1. **Tk 字体族带空格（3.6.16 已修在转译层）**：`\"Segoe UI 9\"` 仍会被 Tcl 解释成字体族 `Segoe`、字号 `UI`，这是 Tcl 语法，Impor 不该替它改；要写 `\"{Segoe UI} 9\"`。3.6.15 时 `{Segoe UI}` 会被字符串插值层当成变量 `Segoe`，报 `变量 Segoe 未定义`。3.6.16 起规则改为",
+      "screenshot": null,
+      "sha256": "956cc0ed71b7eb739a9060240a376c8e3c30d93310ccf9c0e3d3f2e743fe1a08",
+      "size": 10201,
+      "tags": [
+        "效率",
+        "桌面"
+      ],
+      "title": "专注计时器",
+      "version": "3.6.17"
+    },
+    "impor_frontend": {
+      "color": "#7c3aed",
+      "desc": "持久化、批量表单、虚拟列表、属性/样式/事件覆盖，一套较完整的前端能力演示。",
+      "emoji": "🖥️",
+      "entry": "app.impor",
+      "home": "apps/impor_frontend",
+      "kind": "lib",
+      "name": "impor_frontend",
+      "readme": "# apps/impor_frontend — 持久化 · 批量表单 · 虚拟列表 · 属性/样式/事件覆盖（v5.14.0）\n\n在 `impor_todo` 的「表单 + 列表 + 局部刷新」闭环之上，补前端 A 级缺口：\n**状态写 localStorage 并在启动时恢复**、**多个输入框一次批量读回**、**大数据列表只渲染当前可视窗口**，以及第二批 **常用属性 / 内联样式 / 显示隐藏 / 禁用态 / 事件载荷覆盖**。状态、校验、分页模型全在 Impor 侧，页面只是视图。\n\n- 页面：`index.html`（批次一）、`cover.html`（批次二），纯 HTML/CSS，无框架。\n- 驱动：`app.impor`（真宿主演示）、`cover.impor`（属性/样式/事件真机核对）+ `selftest.impor`（无头纯逻辑验收），均为纯 `.impor`。\n- 通道：`std/browser.impor` → `std/ui` → WebView2 宿主命名管道。\n\n## 怎么跑\n\n```powershell\ncd \"C:\\Users\\41482\\Desktop\\Impor_Master_Files\\ImporWorkAI\\Impor 5.2.0\"\n\n# 无头：虚拟列表切片 / 分页 / 页码夹取 / 状态 JSON 回环（12 条）\npython Impor.py run apps\\impor_frontend\\selftest.impor\n\n# 真机：起 WebView2 宿主，跑持久化 + 批量表单 + 虚拟列表三项核对\n$env:IMPOR_FFI_ALLOW='kernel32.dll;shell32.dll;impor_bind_ipc.dll'\npython Impor.py run apps\\impor_frontend\\app.impor\n\n# 真机：属性 / 样式 / 显示隐藏 / 禁用态 / 事件载荷覆盖逐项写→读回比对（15 条）\npython Impor.py run apps\\impor_frontend\\cover.impor\n```\n\n真机跑完打印 3 条 PASS（`app.impor`）或 15 条 PASS（`cover.impor`），截图分别落在 `C:\\TempShots\\impor_frontend.png`、`C:\\TempShots\\impor_cover.png`。\n\n## 它验证了什么\n\n| # | 能力 | 实测结果 |\n|---|------|----------|\n| 1 | 虚拟列表首屏 | 200 条模型，DOM 只渲染当前窗口 5 行 |\n| 2 | 批量读表单并入库 | `br.values` 一次读回标题 + 备注，入库后模型 201 条，本屏仍 5 行 |\n| 3 | 翻页后仍只渲染窗口 | 下一页窗口切片跟随，本屏 5 行 |\n| 4 | 启动状态恢复 | 增删 / 翻页写 `localStorage`；二次启动读回条目数与页码 |\n| 5 | 属性写回读 | `innerText` / `placeholder` / `href` / `src` / `class` 写后再从 DOM 读回比对 |\n| 6 | 内联样式 / 显隐 / 禁用 | 自定义样式属性写回读；`hide` 置 `display:none`、`show` 清空；`disabled` 布尔置/清 |\n| 7 | 存在性与事件载荷 | `exists` 命中 / 未命中；`input` 回传 value，`click` 载荷含 href/src/name/disabled/placeholder |\n\n无头 `selftest.impor` 另覆盖：中段 / 尾部收拢 / 越界 / 负偏移切片，整除 / 有余数 / 空列表页数，页码夹取，起始下标，状态 JSON 回环。\n\n## 这一轮补的 std 能力\n\n- `std/vlist.impor`（新模块）：`window(items, offset, size)`、`page_count(total, size)`、`clamp_page(page, total, size)`、`page_offset(page, size)`，全为不碰 DOM 的纯函数。\n- `std/ui.impor`：`toggle_class`、`dataset_set`、`set_checked`、`remove_attr`、`local_set`（值先 JSON 序列化再写 localStorage）、`local_remove`；批次二补 `inner_text`、`placeholder`、`href`、`src`、`disabled(on)`、`show`、`hide`、`focus`、`blur`；`on()` 改 document 级事件委托，载荷补 href/src/name/disabled/placeholder。\n- `std/browser.impor`：`read_checked`、`read_dataset(c, sel, name, t)`、`values(c, sels, t)`（一次 evalQ 返回 `{选择器: 值}`）、`load(c, key, t)`（空 / 损坏返回 nil）、`save(c, key, value)`；批次二补 `read_inner_text`、`read_style(c, sel, prop)`、`read_class`、`read_disabled`、`read_href`、`read_src`、`exists`。\n\n## 边界（照实写）\n\n- 列表项只做纯文本，未做 HTML 转义；演示条目是中文 / 数字，不涉及 `<>&`。\n- 持久化只存本页 localStorage，不做跨设备同步；刷新恢复依赖 WebView2 同一用户数据目录。\n- 虚拟列表只做固定高度的定长窗口切片，尚未做动态行高 / 滚动监听按需加载。",
+      "screenshot": "_shot.png",
+      "sha256": "55fb09264ff2c2815d93a39f9a2cd5a97601a482e731b49e46adaa92f8a8fafc",
+      "size": 69588,
+      "tags": [
+        "前端",
+        "库"
+      ],
+      "title": "前端框架示例",
+      "version": "1.0.0"
+    },
+    "impor_httpbin": {
+      "color": "#14b8a6",
+      "desc": "一套栈同时跑二进制、keep-alive、并发与中间件，拿来做接口调试和压测的靶子。",
+      "emoji": "🧪",
+      "entry": "server.impor",
+      "home": "apps/impor_httpbin",
+      "kind": "service",
+      "name": "impor_httpbin",
+      "readme": "# apps/impor_httpbin — 一套栈跑「二进制 + keep-alive + 并发 + 中间件」（v5.13.0）\n\n`std/httpdbin` 的参考应用。传输层是 `std.netbin`（winsock 裸 `send`），所以图片/二进制不会被 NUL 截断；\n路由与响应构造复用 `std/httpd` 的公开 API。\n\n## 跑\n\n```powershell\ncd \"C:\\Users\\41482\\Desktop\\Impor_Master_Files\\ImporWorkAI\\Impor 5.2.0\"\npython Impor.py run apps\\impor_httpbin\\server.impor     # 端口 18101\n```\n\n浏览器/curl 打开：\n\n| 路径 | 说明 |\n| --- | --- |\n| `/healthz` | `{\"ok\":true, \"served\":…}`，守护也靠它 |\n| `/shot.png` | 20,798 B PNG（sha 与 `public/shot.png` 一致） |\n| `/bytes` | 256 字节 `0x00..0xFF` |\n| `/echo`（POST） | 回显 body/query，验证 form 与 JSON |\n| `/static/…` | 挂载 `public/` |\n| `/admin/stats` | `served/errors/active/slots/closed/rejected/uptime_ms/rps` |\n| `/admin/stop`（POST） | 优雅停机（等价于建 `stopfile`） |\n| `/debug/boom` | 故意抛异常，用来验证 500 兜底与「进程不倒」 |\n\n## 自测（纯 .impor 客户端）\n\n```powershell\npython Impor.py run apps\\impor_httpbin\\selftest.impor      # 需要 server 已在跑\n```\n\n覆盖 14 项：健康检查、CORS 头、keep-alive 连发、HEAD 的 `Content-Length`、PNG 实收字节数、404、500、\n500 之后仍存活、8 条并发 —— 实测 **14/14 PASS**。\n\n## 配置\n\n`config.json`（外置，改完不用动代码）：`port` / `max_conns` / `cap` / `idle_ms` / `sleep_ms` /\n`cors` / `origin` / `limit_rps` / `logfile` / `stopfile` / `static_root` / `verbose`。\n`limit_rps` 是每秒请求上限，超限返回 `429` + `Retry-After: 1`。\n\n细节与踩坑见 [`docs/std-httpdbin.md`](../../docs/std-httpdbin.md)。",
+      "screenshot": null,
+      "sha256": "108957cebf4a475edb3ac3fc4780c77ecdc85a0e5df0eaaca801627523df019a",
+      "size": 25655,
+      "tags": [
+        "网络",
+        "调试"
+      ],
+      "title": "HTTP 调试栈",
+      "version": "1.0.0"
+    },
+    "impor_httpd": {
+      "color": "#0ea5e9",
+      "desc": "用纯 Impor 写的真 HTTP 服务，含路由、静态文件与自测脚本，可以直接当后端起起来。",
+      "emoji": "🌐",
+      "entry": "server.impor",
+      "home": "apps/impor_httpd",
+      "kind": "service",
+      "name": "impor_httpd",
+      "readme": "# apps/impor_httpd —— 用 Impor 写一个真 HTTP 服务（v5.10.0）\n\n这是「Impor 能不能做后端」的回答：能，从 `listen` 到路由到静态文件，全在这里跑起来。\n\n分工只有一句话：\n\n- **C 层（`bindings/socket`）** 负责 `listen / accept / recv / send / close`；\n- **`impor/std/socket.impor`** 只是绑定的包装 + DLL 自动发现；\n- **`impor/std/httpd.impor`（约 700 行，纯 Impor）** 负责 HTTP/1.x 解析、路由、响应构造、keep-alive。\n\n所以协议层没有任何 C 代码，改一行 `.impor` 就生效。\n\n## 跑起来\n\n```bat\ncd /d \"C:\\Users\\41482\\Desktop\\Impor_Master_Files\\ImporWorkAI\\Impor 5.2.0\"\npython Impor.py run apps\\impor_httpd\\server.impor 8080\n```\n\n然后浏览器打开 <http://127.0.0.1:8080/> 。端口可以省略（默认 8080），也可以传 `0` 让系统分配，\n启动日志里会打印真实端口。\n\n## 文件\n\n| 文件 | 作用 |\n| --- | --- |\n| `server.impor` | 示例服务：路由参数、query、form、JSON、静态文件、错误处理各一条 |\n| `public/index.html`、`public/style.css` | 静态文件（`/static/...` 走它们，带 MIME） |\n| `.impor/ffi_allow.json` | ffi 白名单（允许加载 `impor_bind_socket.dll`） |\n| `verify.impor` | 28 项端到端验收（自起服务、跑完关掉，纯 .impor 实现） |\n| `features.impor` | 新特性被测服务：中间件 / Cookie / 内存会话 / 表单批量 / chunked 双向 / 鉴权 / 薄表 |\n| `features_selftest.impor` | 16 项新特性端到端验收（自起服务、跑完关掉） |\n\n## 支持的写法\n\n`req` 是个字典，取值用 `req[\"字段\"]`：\n\n```impor\nimport std.httpd as web\n\ndef handler(req) {\n    # req 里的字段：\n    #   method / path / raw_path      GET、解码后的路径、原始路径\n    #   query / raw_query             解析成字典 / 原始 query 串\n    #   headers / body / form         头（字典）/ 请求体 / 表单（中文与 + 还原空格）\n    #   version / peer / params       \"HTTP/1.1\" / \"ip:port\" / :id 段参数（字典）\n    return web.json_resp(200, {\"ok\": true})\n}\n\nvar r = web.router()\nweb.route(r, \"GET\", \"/\", index)                    # 精确匹配\nweb.route(r, \"GET\", \"/users/:id\", show_user)       # 路径参数 -> req[\"params\"][\"id\"]\nweb.route(r, \"POST\", \"/echo\", echo)                # 按方法分\nweb.mount(r, \"/static/\", \"apps/impor_httpd/public\")  # 静态挂载（防 ../ 穿越）\nweb.set_verbose(true)                              # 每条请求打一行日志\nweb.serve(\"127.0.0.1\", 8080, 4, r)                 # 地址 / 端口 / worker 数 / 路由器\n```\n\n响应构造函数：`web.text` / `web.html` / `web.json_resp` / `web.redirect` / `web.notfound` /\n`web.bad_request` / `web.chunked`（分块传输响应，不写 Content-Length）；要加自定义头用\n`web.header(resp, \"名字\", \"值\")`。\n处理器抛异常会被兜成 500，不会把 worker 打死。运行期信息：`web.served()`（已服务请求数）、\n`web.stop()`（让 `serve` 收手，便于测试）。\n\n补充能力（纯 `.impor`）：\n\n```impor\n# 中间件：def mw(req, next) { ...; return next(req) }，按注册顺序包裹处理器\nweb.add_middleware(r, mw)\n\n# Cookie：req[\"cookies\"] 字典；web.cookie_get(req, \"名字\", \"缺省\")；响应上 web.set_cookie(resp, k, v, opts)\n#   opts 可含 path / max_age / http_only / same_site / secure，多条 Set-Cookie 各自成行\n\n# 内存会话：web.begin_session(req, resp) 建会话并种 Cookie；web.session_set(req, k, v)；\n#   web.session(req) 取数据；web.session_drop(req) 销毁；web.session_ttl(秒) 改存活期（默认 3600）。\n#   单进程内存态，带 T",
+      "screenshot": null,
+      "sha256": "72806c32598963b6a9998ef79a3a7278a2166b942f8d9f43e0bb81bbd2f9c784",
+      "size": 14662,
+      "tags": [
+        "网络",
+        "服务端"
+      ],
+      "title": "HTTP 服务",
+      "version": "1.0.0"
+    },
+    "impor_registry": {
+      "color": "#e11d48",
+      "desc": "Impor 包源的服务端实现，支撑 index.json 读取与包归档上传。",
+      "emoji": "📦",
+      "entry": "server.impor",
+      "home": "apps/impor_registry",
+      "kind": "service",
+      "name": "impor_registry",
+      "readme": "# Impor 包源（impor_registry）\n\n一个用 **Impor 自己写的** 包源服务端。`impor pkg publish` / `impor pkg install` 认的协议只有两条，\n这里把两条都实现，别的都不做。\n\n## 协议（就两条）\n\n| 动词 | 路径 | 说明 |\n|---|---|---|\n| `GET` | `/index.json` | `{\"packages\": {名字: {版本: {\"url\": \"xxx.zip\", \"sha256\": \"…\"}}}}` |\n| `PUT` | `/<file>` | 写包归档（二进制正文直接落盘）或写 `index.json`（文本） |\n\n客户端负责算 `sha256` 并写进索引；服务端只做落盘，不碰摘要 —— 少一处可能算错的地方。\n\n## 跑起来（三条路线，按现状选）\n\n**A. 本机不想起服务：目录源**（最省事，实测通路）\n\n```powershell\n$env:IMPOR_REGISTRY = \"C:\\path\\to\\store\"   # 就是 index.json + *.zip 的目录\nimpor pkg install 你的包名\n```\n\n**B. 要个 HTTP 源：`tools/registry_server.py`**（当前**唯一实测可跑**的 HTTP 服务端）\n\n```powershell\n# 仓库根目录；必须用 ProcessStartInfo 起，Start-Process 拉起的 python 会被沙箱立刻回收\npython tools\\registry_server.py --root .\\store --port 18200 --log .\\srv.log\n```\n\n带 `--token` 才校验 `PUT`，`--root` 指落盘目录，日志默认写 stderr、给了 `--log` 就写文件。\n打开 <http://127.0.0.1:18200/> 是包列表页，`/healthz` 探活。\n\n**C. `server.impor`（本目录，纯 Impor 实现，约 300 行）—— 源码完整，当前编不出 exe**\n\n```powershell\nimpor run apps\\impor_registry\\server.impor        # 会直接 OOM\nimporc build apps\\impor_registry\\server.impor -o registry.exe\n```\n\n实测卡点：`imporc build` 跑 85 秒后 `内存不足 [E1013]`（第 7150 行，栈\n`mi_replace_word → mi_mangle_symbols → mi_expand_imports`）。根因是自举编译器\n`mi_mangle_symbols` 对**每个符号**调一次 `mi_replace_word`（每次全文件扫描 + 大量 `strcut`），\n本文件 import 的 `std.httpdbin`(35KB)+`std.netbin`+`std.bytes`+`std.httpd` 把 O(N×L) 放大到爆内存。\n这是编译器缺陷，不是服务端逻辑问题；`import std.json` 0 秒、`import std.websrv` 1 秒，\n说明只要把符号改名从「每符号一次全文件扫描」改成「一遍扫描 + 单表替换」就能修。\n修好后把路线 B 换成 C 即可，协议与配置完全一致。\n\n## 发布与安装\n\n```powershell\n# 发布：先打包，再推到源上\nimpor pkg publish . --registry http://127.0.0.1:18200\n\n# 装：把源指过去\n$env:IMPOR_REGISTRY = \"http://127.0.0.1:18200\"\nimpor pkg install 你的包名\n```\n\n## 配置（config.json）\n\n| 键 | 说明 |\n|---|---|\n| `port` | 端口，默认 18200 |\n| `root` | 包与索引的落盘目录，默认 `apps/impor_registry/_store` |\n| `token` | 非空时 `PUT` 必须带 `Authorization: Bearer <token>`；为空则开放（只适合本机） |\n| `max_conns` `cap` `idle_ms` | 并发连接数、单请求上限、空闲超时（都交给 `std.httpdbin`） |\n| `logfile` `stopfile` | 访问日志与停机信号文件 |\n\n## 安全边界（写清楚，不靠“应该没问题”）\n\n- 文件名只允许 `[A-Za-z0-9._-]`，含 `..` 直接 400，杜绝路径穿越。\n- 只接受 `.zip` / `.json` 两种扩展名。\n- 配了 `token` 才校验；不配则任何能连上端口的人都能 PUT —— 局域网/公网必须配。\n\n## 公共源（零成本路线）\n\n`_store` 目录本身就是一份静态源：`index.json` + `*.zip`。把整个目录推到 GitHub Pages\n（或任何静态托管），把 `IMPOR_REGISTRY` 指到那个 URL，`install` / `outdated` / `search`\n全都能用，不需要服务器在跑。区别只有一个：别人不能直接 PUT，发布走 `git push`。\n\n## 和 PyPI 的差距（诚实写出来）\n\n已经有：索引、多版本、`sha256` 校验、锁文件、依赖解析、`outdated` / `upgrade` / `audit`、静态源与自建源两种托管。\n还没有：去中心化镜像、包名占用与撤销、上传权鉴权的账号体系、下载统计。这些都需要一个长期在线的服务，\n等有真实用户再谈；静态源这条路可以让前 100 个包先跑起来。",
+      "screenshot": null,
+      "sha256": "ffb9662f4a2ff1dd3b77d774dfcae06e5b6be95a32c4ea59d3ecd51f7d3de28b",
+      "size": 7108,
+      "tags": [
+        "网络",
+        "生态"
+      ],
+      "title": "包源服务",
+      "version": "1.0.0"
+    },
+    "impor_sqlite_report": {
+      "color": "#f59e0b",
+      "desc": "从 SQLite 取数、生成 CSV 与 HTML 报表，演示数据读取到报表落盘的完整链路。",
+      "emoji": "📊",
+      "entry": "report.impor",
+      "home": "apps/impor_sqlite_report",
+      "kind": "tool",
+      "name": "impor_sqlite_report",
+      "readme": "# Impor SQLite 报表工具\n\n读 CSV → 写入 SQLite（Windows 自带 `winsqlite3.dll`）→ 按区域聚合 → 生成 HTML 报表。\n整个工具由 Impor 编写，C 后端编译成单个 exe，不依赖 Python / Node / `sqlite3.exe`。\n\n## 这个项目证明什么\n\n- 真实文件的读写与 10 万行级数据处理\n- 通过 C ABI 调用系统 DLL（不是玩具 FFI）\n- 在陌生机器上零依赖运行（复制 exe + 数据即可）\n\n## 跑起来\n\n在仓库根目录：\n\n```powershell\npython Impor.py run apps/impor_sqlite_report/report.impor\n```\n\n或直接用已编译的 exe（不需要 Python）：\n\n```powershell\napps\\impor_sqlite_report\\report.exe\n```\n\n换一个小数据集快速看结果：\n\n```powershell\napps\\impor_sqlite_report\\report.exe apps\\impor_sqlite_report\\data\\sales_1000.csv 1000\n```\n\n重建 exe：\n\n```powershell\npython Impor.py build apps/impor_sqlite_report/report.impor -o apps/impor_sqlite_report/report.exe --no-cache\n```\n\n## 数据\n\n- `data/sales_100k.csv`：100,000 行，2,145,496 字节，UTF-8 中文；列 `region,category,amount`\n- `data/sales_1000.csv`：前 1,000 行，用于快速抽检\n- `gen_csv.impor`：用固定 seed 20261119 重新生成数据（`python Impor.py run apps/impor_sqlite_report/gen_csv.impor`）\n\n## 实测（本机 Windows 11，单线程）\n\n- 100,000 行 → `0.8 s` 左右（多次运行 0.77–0.86 s）\n- 峰值工作集：`47 MB` 左右（`< 50 MB` 目标内）\n- 输出：`report.html`，5 个区域、总金额 `100401555.2`\n- 报表行数：100000 / 区域数：5\n\n复测峰值（PowerShell 采样）：\n\n```powershell\n$p = Start-Process .\\apps\\impor_sqlite_report\\report.exe -NoNewWindow -PassThru\n$max = 0\nwhile (-not $p.HasExited) { $max = [math]::Max($max, $p.WorkingSet64); Start-Sleep -Milliseconds 50 }\n\"peak MB = \" + [math]::Round($max / 1MB, 1)\n```\n\n更精确的峰值由 `python tools/verify_release.py --check app_sqlite` 用 psapi 采样并断言 `< 50 MB`。\n\n## 为什么内存能压在 50 MB 内\n\n没有 GC 的运行时里，最容易失控的是“每行都造一堆临时字符串”。这里做了三件事：\n\n1. `filelines` 直接读文件切行，不长期保留整块 CSV 文本；\n2. 每 100 行用 `strjoin` 拼成一块，再用 C 内建 `strreplace` 一次扫描生成 SQL 值列，避免每行 5 次字符串拼接；\n3. SQLite 用磁盘数据库而不是 `:memory:`，并关闭 journal / mmap，减少页缓存。\n\n## 边界\n\n- CSV 解析假设字段内没有逗号；带引号逗号的 CSV 需要先用 `std` 工具预处理。\n- 只使用 Windows 自带的 `winsqlite3.dll`；其他平台需要换成对应 SQLite 动态库。\n- 报表按 `region` 聚合，`category` 保留在库里但不参与当前报表。",
+      "screenshot": null,
+      "sha256": "db18e16e7e7f562b780b452d8255da8d61117e464b52d3be207b12694a9d08c0",
+      "size": 495287,
+      "tags": [
+        "数据",
+        "报表"
+      ],
+      "title": "SQLite 报表",
+      "version": "1.0.0"
+    },
+    "impor_ssg": {
+      "color": "#8b5cf6",
+      "desc": "把 Markdown 与模板渲染成静态站点，用来生成文档站、博客首页这类纯静态产物。",
+      "emoji": "🏗️",
+      "entry": "ssg.impor",
+      "home": "apps/impor_ssg",
+      "kind": "tool",
+      "name": "impor_ssg",
+      "readme": "# Impor SSG（静态站点生成器）\n\n用 Impor 把 `content/*.md` + `templates/layout.html` 渲染成 `_site/*.html`。\n只用 `std.path` / `std.fs` 和基础字符串内建，解释器与 C 后端都能跑。\n\n## 这个项目证明什么\n\n- 读文件 → 解析 Markdown → 套模板 → 写文件，完整闭环\n- 同一份源码既能 `python Impor.py run`，也能 `impor build` 成脱离 Python 的 exe\n- 生成自己的文档站，而不是只写 demo\n\n## 跑起来\n\n在仓库根目录：\n\n```powershell\npython Impor.py run apps/impor_ssg/ssg.impor\n```\n\n不用 Python：\n\n```powershell\napps\\impor_ssg\\ssg.exe\n```\n\n输出在 `apps/impor_ssg/_site/`：`index.html`、`errors.html`、`stdlib.html`、`compat.html`。\n\n重建 exe：\n\n```powershell\npython Impor.py build apps/impor_ssg/ssg.impor -o apps/impor_ssg/ssg.exe --no-cache\n```\n\n## 输入\n\n- `content/*.md`：一级标题作为页面标题，`##` / `#` / `-` / 代码块会被转成基础 HTML\n- `templates/layout.html`：包含 `{{title}}` / `{{nav}}` / `{{body}}` 三个占位符\n\n## 实测\n\n- 解释器：`rc=0`，生成 4 页\n- C 后端 exe：`156 KB` 左右，脱离 Python 运行 `rc=0`，4 页全部生成\n- `tools/verify_release.py --check app_ssg` 会自动构建并断言“4 页”\n\n## 边界\n\n- Markdown 只支持标题、列表、段落、围栏代码块，不支持表格、链接语法、引用。\n- 逐字符扫描实现，适合中小文档；更大的站点建议后续换 `strlines` + `strreplace` 批量处理。\n- 输出目录固定为 `apps/impor_ssg/_site`，不做增量构建。",
+      "screenshot": null,
+      "sha256": "dc02cecdf818b3772f12ec2c697a41480113a38d57bdd780e4c958bf89bcfdab",
+      "size": 11933,
+      "tags": [
+        "工具",
+        "构建"
+      ],
+      "title": "静态站点生成器",
+      "version": "1.0.0"
+    },
+    "impor_studio": {
+      "color": "#a855f7",
+      "desc": "读数据、出页面的小站模板，适合当内部看板的起点。",
+      "emoji": "🗂️",
+      "entry": "app.impor",
+      "home": "apps/impor_studio",
+      "kind": "app",
+      "name": "impor_studio",
+      "readme": "# Impor 数据小站（impor_studio.exe）\n\n一个 exe 里跑完「数据库 + 聚合 + 网页」，双击就能用。\n\n- 数据：SQLite，走 Windows 自带的 `winsqlite3.dll`，不需要装数据库、不带第三方 dll\n- 网页：Impor 自己写的 HTTP（`std.socket` 绑定 + 手写协议），不需要 IIS / Node / 任何 Web 框架\n- 首次启动自动建库并写入 300 行示例销售数据，之后启动直接读旧库\n\n## 用法\n\n```\nimpor_studio.exe            默认 8770 端口，浏览器打开 http://127.0.0.1:8770/\nimpor_studio.exe 9000       换端口\n```\n\n页面：\n\n| 路径 | 内容 |\n|---|---|\n| `/` | 按大区聚合（行数 / 件数 / 金额） |\n| `/report` | 明细，最多 20 行，`?region=华东` 可按大区过滤 |\n| `/export.csv` | 聚合结果导出 CSV |\n| `/health` | `{\"ok\":true,\"rows\":300,\"served\":N}` |\n\n数据库文件 `impor_studio.db` 就在 exe 旁边，删掉即重置。\n\n## 从源码重建\n\n```\nimpor build apps/impor_studio/app.impor -o apps/impor_studio/impor_studio.exe --sealed\n```\n\n`--sealed` 会把 `.impsrc`、中间 `.c` 移出产物目录，只留 exe 与这份 README（`.impor` 源码仍在本目录，供维护）。\n\n## 已知限制\n\n- 单线程、每连接一收一发、不支持并发与 keep-alive：这是「一个人能看懂的服务器」，不是替代 Nginx\n- `std.httpd`（1274 行、嵌套函数）原生后端编不过，本成品没有用它，协议在这份源码里\n- `?region=` 已支持 `%XX` 与 UTF-8（`%E5%8D%8E%E4%B8%9C` → 华东），`+` 当空格；没做的是百分号编码以外的畸形输入校验",
+      "screenshot": null,
+      "sha256": "0a45953c9204eb67b2efa0cf5f4c1fda495508f53a18638dafe8972a43447abf",
+      "size": 5521,
+      "tags": [
+        "数据",
+        "Web UI"
+      ],
+      "title": "数据小站",
+      "version": "1.0.0"
+    },
+    "impor_supervise": {
+      "color": "#64748b",
+      "desc": "纯 Impor 写的进程守护器：拉起子进程、监控存活、异常后按策略重启。",
+      "emoji": "🛡️",
+      "entry": "supervisor.impor",
+      "home": "apps/impor_supervise",
+      "kind": "tool",
+      "name": "impor_supervise",
+      "readme": "# apps/impor_supervise — 纯 .impor 的进程守护（v5.13.0）\n\n给 `apps/impor_httpbin` 当「长期跑」的那根绳：探活、卡死判定、退避重启、优雅停机，全部在一个 `.impor` 里。\n\n## 跑\n\n```powershell\ncd \"C:\\Users\\41482\\Desktop\\Impor_Master_Files\\ImporWorkAI\\Impor 5.2.0\"\nRemove-Item apps\\impor_supervise\\stop.flag -ErrorAction SilentlyContinue\npython Impor.py run apps\\impor_supervise\\supervisor.impor\n```\n\n它会拉起 `python -u Impor.py run apps/impor_httpbin/server.impor`，然后每 1.5 秒 `GET /healthz`。\n\n## 行为\n\n| 情况 | 动作 |\n| --- | --- |\n| 探活连续失败 6 次 | 判卡死 → 硬杀 |\n| 子进程消失 | 退避重启（1s 起翻倍，封顶 15s；最多 20 次） |\n| 写 `apps/impor_supervise/stop.flag` | 先给子进程写它的 `stopfile` 劝退，等 10s 仍未退则硬杀，最后守护自己退出 |\n\n硬杀只匹配命令行里含 `apps/impor_httpbin/server.impor` 的 python，不会误杀别的 python 进程。\n启动时会用 PowerShell 先清掉残留的 `stop.flag`，避免上一轮的信号把这一轮直接停掉。\n\n## 实测\n\n- 杀掉两个子进程 pid → 日志出现「子进程不在了，第 1 次重启，等 1000ms」，**6 秒内恢复 200**\n- 写守护 `stop.flag` → 「收到停机信号 → 劝退子进程 → httpdbin 已停机（共处理 8 个请求，错误 0 次）→ 子进程退出（退出码 0）→ 守护退出」，端口释放、无残留 python\n\n## 为什么不用 `CreateProcessW`\n\nFFI 只能写内存、读不回内存，拿不到 `PROCESS_INFORMATION` 里的 pid/句柄，所以改成\n「`thread_spawn` 里阻塞跑 `system(...)` + `thread_alive(th)` 判死活」。这是刻意的取舍，不是遗漏。",
+      "screenshot": null,
+      "sha256": "6bef1fbd431d6b219db1f3caef6fee3b155ac5137b009a02db6750af92badf1f",
+      "size": 4558,
+      "tags": [
+        "运维"
+      ],
+      "title": "进程守护",
+      "version": "1.0.0"
+    },
+    "impor_todo": {
+      "color": "#3b82f6",
+      "desc": "表单提交、多条列表渲染、单块局部刷新、删除同步，状态全在 Impor 侧的页面交互闭环。",
+      "emoji": "✅",
+      "entry": "todo.impor",
+      "home": "apps/impor_todo",
+      "kind": "app",
+      "name": "impor_todo",
+      "readme": "# apps/impor_todo — 真实页面：表单 + 列表 + 局部刷新（v5.14.0）\n\n5.13 的 `impor_browser_dom` 只证明了「能读 DOM、能收事件」；这个应用是一个真正的页面交互闭环：\n**表单提交、多条列表渲染、单块局部刷新、删除同步**，状态与数据都在 Impor 侧，页面只是视图。\n\n- 页面：`index.html`，纯 HTML/CSS/JS，无框架；只有一段删除按钮的事件委托胶水。\n- 驱动：`todo.impor`，纯 .impor。\n- 通道：`std/browser.impor` → `std/ui` → WebView2 宿主命名管道。\n\n## 怎么跑\n\n```powershell\ncd \"C:\\Users\\41482\\Desktop\\Impor_Master_Files\\ImporWorkAI\\Impor 5.2.0\"\npython Impor.py run apps\\impor_todo\\todo.impor\n```\n\n跑完打印 6 条 PASS，截图落在 `C:\\TempShots\\impor_todo.png`（已归档为 `_shot.png`）。\n\n跑之前清一下残留宿主：\n\n```powershell\nGet-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" |\n  Where-Object { $_.CommandLine -like '*Impor 5.2.0*' } |\n  ForEach-Object { Stop-Process -Id $_.ProcessId -Force }\n```\n\n## 它验证了什么\n\n| # | 能力 | 实测结果 |\n|---|------|----------|\n| 1 | 初始列表渲染 | DOM `li.item` = 2 |\n| 2 | 表单提交：读回输入值 → Impor 入模 → 局部刷新 | 列表 3 条，最后一条读回 `去图书馆还书` |\n| 3 | 非空校验：空白提交被拦下，条目数不变 | 仍 3 条，拦截计数 1 |\n| 4 | 删除：事件委托回传下标 → Impor 出模 → 局部刷新 | 剩 2 条 |\n| 5 | 模型与 DOM 一致 | `交作业\\|去图书馆还书` |\n\n局部刷新只重绘 `#task-list` 与 `#status` 两块，不整页重载；截图里 `#log` 是 Impor 写回的执行轨迹。\n\n## 这一轮补的 std 能力\n\n`std/ui.impor` 新增 `value(c, sel, v)`：写输入框的 `.value`。原来的 `text()` 写的是 `textContent`，对 `<input>` 不会同步到表单值，这是第一版跑通后定位到的坑。\n\n## 边界（照实写）\n\n- 列表项只做纯文本，未做 HTML 转义；当前演示条目是中文/数字，不涉及 `<>&`。\n- 事件回传只带选择器与值；多选复杂表单的取值仍走 `br.read_value` 逐个读回。",
+      "screenshot": "_shot.png",
+      "sha256": "d9f670249c3fa4702fa42a62fc3fa2611aa274e4f92687ae3623384a34ff5eda",
+      "size": 35146,
+      "tags": [
+        "效率",
+        "Web UI"
+      ],
+      "title": "待办清单",
+      "version": "1.0.0"
+    },
+    "impor_ui": {
+      "color": "#6366f1",
+      "desc": "用纯 .impor 直接操作页面 DOM 的示例与基础封装，前端能力的起点。",
+      "emoji": "🧩",
+      "entry": "demo.impor",
+      "home": "apps/impor_ui",
+      "kind": "lib",
+      "name": "impor_ui",
+      "readme": "# apps/impor_ui — 用纯 .impor 操作页面 DOM\n\n## 跑起来\n\n```\npython Impor.py run apps/impor_ui/demo.impor\n```\n\n3 秒后 `C:\\TempShots\\impor_ui_dom.png` 会生成（截图证据），窗口自动关掉。\n\n## 它做了什么\n\n1. 用 `ffi_call` 调 `ShellExecuteW` 起 `bindings/webview2/impor_webview_host.exe`（带 `--pipe`）\n2. `std.ui.connect` 连管道\n3. 下发 4 条写 DOM 命令：`text` / `html` / `add_class` / `css`\n4. 装 `click` 监听，再用注入的 JS 点一下按钮，验证事件能回到 Impor\n5. 宿主 4 秒后自动截图退出\n\n页面文件 `index.html` 里**没有一行 Impor 专用 JS** —— 宿主把管道里每一行直接 `ExecuteScriptAsync`。\n\n## 关键坑（都踩过，别再踩）\n\n| 坑 | 现象 | 解法 |\n| --- | --- | --- |\n| 连上就写 | `ipc.write_line` 永久阻塞 | 宿主接受连接后还要建窗口/加载页面，读循环没起来。`ui.connect` 现在会**等宿主先吐第一行**再返回 |\n| 反复短超时重连 | 连接把自己锁死，永远连不上 | 服务端实例数是 1，只调**一次** `ipc.open`，超时给 6000ms |\n| ffi 失败返回 -1 | `-1` 变成 `4294967295`，`c <= 0` 判不出来 | 用 `ui.valid(c)`（1..4096 才算有效句柄） |\n| `sleep()` 单位 | 写 `sleep(300)` 睡 300 **秒** | 它是秒，不是毫秒：`sleep(0.3)` |\n| 页面消息被再包一层 | 回传 `{\"k\":\"ev\"}` 变成了 `\"{\\\"k\\\":\\\"ev\\\"}\"` | `on()` 直接发**对象**；`poll_event` 也兼容双层解析 |\n| 截图路径含中文 | 宿主静默退出、不产生 PNG、管道也不打印 | 截图路径用 ASCII（如 `C:\\TempShots\\xxx.png`），存好再拷进项目目录 |\n| `poll` 失败 | 返回 `4294967295`，`k < n` 变死循环 | 拿到 n 先夹：`>= 100000` 视为 0 |\n| `.impor/ffi_allow.json` | `FFIAccessError: shell32.dll 不在允许清单内` | 清单要登记 `shell32.dll`/`kernel32.dll`/`user32.dll`/`impor_bind_ipc.dll` |\n\n## 能做什么 / 不能做什么\n\n能：\n\n- 改文本、改 HTML、设属性、加/删 class、改样式、删节点、追加纯文本\n- 装事件监听，事件以 `{k:\"ev\",sel,ev}` 回传\n- `eval_js` 执行任意 JS（高级口子）\n\n不能：\n\n- **读**页面值（`ExecuteScriptAsync` 不返回结果）——要值就让页面 `postMessage` 回来\n- 在浏览器/WASM 里用（这是 WebView2 通道；WASM 版见 `docs/wasm-dom-plan.md`）",
+      "screenshot": "_shot.png",
+      "sha256": "b9d3782957aad3359b037ea2abe5261c98205957c18b31c883f7763c0de50531",
+      "size": 30511,
+      "tags": [
+        "前端",
+        "库"
+      ],
+      "title": "DOM 操作库",
+      "version": "1.0.0"
+    },
+    "impor_wasm_dom": {
+      "color": "#0d9488",
+      "desc": "把 Impor 编译到 WASM 并接最小 DOM 绑定，用于在浏览器里跑同一份逻辑。",
+      "emoji": "⚙️",
+      "entry": "emit.impor",
+      "home": "apps/impor_wasm_dom",
+      "kind": "lib",
+      "name": "impor_wasm_dom",
+      "readme": "# apps/impor_wasm_dom — WASM 导出 + 最小 DOM 绑定（v5.12.0）\n\n之前的 `impor wasm` 只生成导出、**不生成 import 节**，所以 WASM 出不去也进不来，碰不到 DOM。\n这一版不再依赖那个后端：**由 `.impor` 代码自己按 WASM 二进制格式拼字节，写出一个带 import 的 `.wasm`。**\n\n## 三件套\n\n| 文件 | 由谁生成 | 说明 |\n| --- | --- | --- |\n| `dom.wasm` | `emit.impor` | 139 字节，导出 `memory` 与 `run`，唯一 import 是 `env.dom_text(i32 ptr, i32 len)` |\n| `glue.js` | `emit.impor` | JS 胶水：实现 `env.dom_text`，把 WASM 内存里的字节解码后写进 `<div id=\"out\">` |\n| `index.html` | `emit.impor` | 页面，把胶水内联进去（避免 file:// 下外部脚本被挡） |\n\n## 一条命令重生成\n\n```powershell\ncd \"C:\\Users\\41482\\Desktop\\Impor_Master_Files\\ImporWorkAI\\Impor 5.2.0\"\npython Impor.py run apps\\impor_wasm_dom\\emit.impor\n```\n\n输出：\n\n```text\n待写进内存的文本：52 字节\n.wasm 写入 139 字节（模块共 139 字节，文本 52 字节）\ndone: apps/impor_wasm_dom/dom.wasm / glue.js / index.html（base64 长度 188）\n```\n\n## 生成的模块长什么样\n\n节顺序与内容（十六进制含义）：\n\n| 节 | id | 内容 |\n| --- | --- | --- |\n| type | 1 | 两个签名：`(i32,i32)->()`、`()->i32` |\n| import | 2 | `env.dom_text`，kind=func，type=0 |\n| function | 3 | 本地函数 0 → type 1 |\n| memory | 5 | 1 页 64KB |\n| export | 7 | `memory`(mem 0)、`run`(func 1) |\n| code | 10 | `run(){ dom_text(0, 52); return 1 }` |\n| data | 11 | 52 字节 UTF-8 文本，落在内存偏移 0 |\n\n## 验收（两种，都不靠猜）\n\n**1) 结构合法** —— 用 Node 当独立裁判（只是验证工具，不参与生成）：\n\n```text\nWASM OK, exports [{\"name\":\"memory\",\"kind\":\"memory\"},{\"name\":\"run\",\"kind\":\"function\"}]\nimports [{\"module\":\"env\",\"name\":\"dom_text\",\"kind\":\"function\"}]\n```\n\n**2) 真跑起来** —— 同样在 Node 里实例化，把 `env.dom_text` 换成会打印的实现：\n\n```text\nrun() 返回 1\nWASM 写进\"DOM\"的文字: 这一行是 WASM 模块通过 import 写进 DOM 的\n内存第0字节: e8\n```\n\n**3) 浏览器里改 DOM** —— WebView2 宿主打开 `index.html`，页面显示：\n\n> 这一行是 WASM 模块通过 import 写进 DOM 的\n> run() 返回 1，WASM 内存第 0 字节 = 0xe8（就是那行字的第一个字母）\n\n截图见 `_shot.png`。\n\n## 诚实边界\n\n- 这是**最小**绑定：一个 import、一个导出函数、一块内存。够证明“WASM → DOM”通路成立，不是通用 WASM 后端。\n- JS 胶水是宿主侧必需的桥（WASM 规范本身不认识 DOM），但**胶水也由 `.impor` 生成**，不是手写文件。\n- 文本上限 63 字节：`i32.const` 在这里按单字节编码，超过要走多字节 sleb128，暂未实现。\n- 想发到真实浏览器（不是 WebView2），把 `index.html` + `dom.wasm` 用 `apps/impor_binhttp` 那种二进制服务挂出去即可（`application/wasm` 正确 MIME 时可用 `instantiateStreaming`）。",
+      "screenshot": "_shot.png",
+      "sha256": "c3e32b8a66c95c05b249997aa2c8476a015756cc2e7972600380dd5647baf4a2",
+      "size": 34169,
+      "tags": [
+        "前端",
+        "WASM"
+      ],
+      "title": "WASM 导出",
+      "version": "1.0.0"
+    },
+    "inspection_report": {
+      "color": "#9a3412",
+      "desc": "把检测项与结论渲染成报告文件，减少手工排版。",
+      "emoji": "📄",
+      "entry": "inspection_report.impor",
+      "home": "apps/inspection_report",
+      "kind": "tool",
+      "name": "inspection_report",
+      "readme": "# 检测报告生成器（inspection_report）\n\n读一份 CSV 检测数据，生成一份单文件 HTML 报告，可直接打印成 PDF。\n\n这不是示例，是 Gate D 的第一个敲门工具——拿去给检测站、质检工位、设备巡检看的东西。\n判断它有没有价值的唯一标准：**别人能不能在五分钟内用上**。\n\n---\n\n## 输入\n\nCSV，逗号分隔，五列：\n\n```\n时间,测点,测量值,下限,上限\n2026-12-15 09:00:00,A线-出口压力,0.52,0.45,0.60\n2026-12-15 09:00:10,A线-出口压力,0.55,0.45,0.60\n```\n\n- 表头可留可删——第三列不是数字的行会被自动跳过\n- 空行、`#` 开头的注释行自动跳过\n- 列数不足 5 的行自动跳过\n- 一行写坏不会让整个报告失败，坏几行跳几行，控制台会报跳过了多少行\n\n## 输出\n\n`report.html`，同目录生成。内容：\n\n- 顶部 KPI：总判定（合格/不合格）、采样点数、超差点数、通道数\n- 测点概览表：每通道的最小/最大/均值、规格范围、超差数、判定\n- 趋势图：每通道一张 SVG 折线图，绿虚线=上限、橙虚线=下限、红点=超差点\n- 超差明细表：逐条列出时间、测点、实测值、规格、偏差方向与幅度\n- 页脚：数据来源、判定规则、生成时间\n\n打印样式已做（`@media print` 去掉了背景和阴影），Ctrl+P 直接出 A4。\n\n## 跑起来\n\n**方式一：用源码跑**\n\n```powershell\ncd apps\\inspection_report\n..\\..\\impor_native.exe run inspection_report.impor\n```\n\n**方式二：编成 exe，双击**\n\n```powershell\ncd apps\\inspection_report\n..\\..\\impor_native.exe build inspection_report.impor -o inspection_report.exe\n```\n\n**方式三：带参数 / 拖拽**\n\n```powershell\n# 完整参数\ninspection_report.exe  数据.csv  报告.html  批次-A  张工\n\n# 最少：只给 csv\ninspection_report.exe  数据.csv\n\n# 拖拽：直接把 csv 文件拖到 exe 图标上（Windows 把路径当第一个参数）\n```\n\n参数含义（都可以省略）：\n\n| 位置 | 含义 | 省略时 |\n|---|---|---|\n| 1 | 输入 CSV 路径 | 依次尝试 `input.csv` → `samples.csv` → 内置演示数据 |\n| 2 | 输出 HTML 路径 | `report.html` |\n| 3 | 批次号 | `DEMO-2026-12-15` |\n| 4 | 检验员 | `（未填写）` |\n\n**指定了文件但文件不存在时，程序报错退出（退出码 1），不会偷偷换成演示数据。**\n这条是故意的：客户拿一份\"看起来正常\"的假报告去交差，比直接报错严重得多。\n\n没有 `input.csv` 时：优先读 `samples.csv`；两个都没有就用内置演示数据生成一份样例，\n并在控制台和报告页脚都标明「内置演示数据（非真实检测数据）」。**演示数据不冒充真实数据**。\n\n## 打包发给客户\n\n```powershell\npwsh -File tools\\seal_pack.ps1 -Source apps\\inspection_report\\inspection_report.impor `\n    -Name \"检测报告生成器\" -Version \"1.0.0\" -Contact \"你的微信/邮箱\"\n```\n\n出一条 `dist\\检测报告生成器-1.0.0-sealed.zip`，里面是 exe + README.txt + MANIFEST.txt。\n\n## 实测（2026-12-15）\n\n| 项目 | 数值 |\n|---|---|\n| 生成耗时 | **11–15 ms**（11 行样本、2 通道） |\n| exe 大小 | 612,864 字节 |\n| HTML 大小 | 7.4 KB（真实数据）/ 9.5 KB（48 点演示数据） |\n| 构建 | `impor_native.exe build`，随包 tcc，无外部依赖 |\n| 密封 | `--sealed` 产物目录只剩 exe，无 `.impsrc`/`.c` |\n| 参数 | `args()` 实测三入口全通：命令行 / 拖拽 / `run ... -- x y` |\n| 退出码 | 文件不存在 → 1；正常 → 0 |\n\n## 已知局限（诚实列出来）\n\n- **`getenv(\"CD\")` 在 C 产物里返回空串**，拿不到当前工作目录。所以定位文件只能靠相对路径\n  （双击时 cwd 就是 exe 目录）。系统变量如 `getenv(\"TEMP\")` 正常。\n- **只画前 6 个通道的图**，超过的通道只在概览表里出现。避免一次生成几十张图把 HTML 撑到几 MB。\n- **纵轴精度按量程自动选**：量程 < 2 保留 2 位小数，否则 1 位。做过一次错——压力 0.45~0.60\n  按 1 位小数会显示成「0.5 ~ 0.6」，规格直接被抹平，那是报告失真不是排版问题。\n- **判定规则是闭区间** `[下限, 上限]`，等于上下限算合格。不同行业有不同的判定口径\n  （有的要求严格大于），现场用之前必须确认。\n- 没有做多批次对比、没有做漂移分析（SPC 的 X-bar/R 图）。这些是下一步，不是现在。\n\n## 为 Impor 证明了什么\n\n一个语言能不能落地，不看它能算几个质数，看它能不能在半天内交付一个别人今天就要用的工具。\n这个工具全部逻辑用 Impor 写，没碰 C、没碰 Python，13 ms 出报告，编成单文件 exe 发给客户就能跑。\n同时暴露了原生后端三条真实限制（无 `args`、无 `getenv`、`s",
+      "screenshot": null,
+      "sha256": "822d34f8ac6f768601056923372fd6d688ccc5ab4e9121f3de89a87b45d88e01",
+      "size": 11332,
+      "tags": [
+        "工业",
+        "报表"
+      ],
+      "title": "检测报告生成器",
+      "version": "1.0.0"
+    },
+    "modbus_poll": {
+      "color": "#b45309",
+      "desc": "Modbus TCP 轮询采集，把工业设备寄存器读成结构化数据。",
+      "emoji": "🏭",
+      "entry": "modbus_poll.impor",
+      "home": "apps/modbus_poll",
+      "kind": "tool",
+      "name": "modbus_poll",
+      "readme": "# modbus_poll —— Modbus TCP 采集器\n\n连一台支持 Modbus TCP 的设备（PLC / 仪表 / 变频器 / 电表），读一段寄存器，打印成表并存 CSV。\n\n**它为什么存在**：这是 Impor「能在工控现场干活」最硬的一条证据。它不是调一个封装好的库，而是用 `ffi_call` 直接连 `ws2_32.dll`，自己拼 MBAP 报文、自己做 TCP 收发循环、自己按 IEEE754 解 32 位浮点。产出的 exe 不依赖 Python、不依赖 .NET、不依赖任何第三方组件。\n\n## 快速验证（没有真设备也能跑）\n\n```powershell\n# 窗口 1：起一个假从站（回的寄存器值固定，方便核对）\npwsh -File tools\\fake_modbus_slave.ps1 -Port 15020\n\n# 窗口 2：采集\napps\\modbus_poll\\modbus_poll.exe 127.0.0.1 15020 1 0 10 3\n```\n\n预期输出里 **地址 4 的 `f32(ABCD)` 必须是 `23.500`**。假从站把 23.5 的 IEEE754 放在寄存器 4-5，如果这里不是 23.5，说明解码或字节序处理坏了，不是设备的问题。\n\n## 用法\n\n```\nmodbus_poll.exe                              读默认 127.0.0.1:502 单元1 起始0 数量10 功能码3\nmodbus_poll.exe 192.168.1.10                 只改 IP\nmodbus_poll.exe 192.168.1.10 502 1 0 10       host port unit start count\nmodbus_poll.exe 192.168.1.10 502 1 0 10 4     第 6 个参数换功能码\nmodbus_poll.exe 192.168.1.10 502 1 0 10 3 3000 3\n                                              第 7 个=接收超时毫秒，第 8 个=重试次数\n```\n\n| 参数 | 默认 | 说明 |\n|---|---|---|\n| host | 127.0.0.1 | 设备 IPv4 地址（必须点分十进制） |\n| port | 502 | Modbus TCP 标准端口 |\n| unit | 1 | 从站单元号 / 站地址 |\n| start | 0 | 起始寄存器地址 |\n| count | 10 | 数量，1~125（协议上限） |\n| fc | 3 | 3=保持寄存器 4=输入寄存器 1=线圈 2=离散输入 |\n| timeout | 2000 | 单次 `recv` 超时（毫秒），最小 100 |\n| retries | 2 | 超时后重连重试次数，0~10。默认 2 = 最多试 3 次 |\n\n## 输出\n\n控制台表格 + 当前目录下 `modbus_result.csv`：\n\n```csv\n时间,地址,原始u16,有符号,f32_abcd,f32_cdab\n2026-12-16 06:54:44,0,100,100,0.000,0.000\n2026-12-16 06:54:44,4,16828,16828,23.500,0.000\n```\n\n`f32_abcd` 和 `f32_cdab` 是同一对寄存器的两种解字节序方式：\n\n- **ABCD**：高字在前，标准大端。多数仪表的默认。\n- **CDAB**：两个字交换后再解。\n\n仪表厂家的手册经常只写「32 位浮点」而不说字序。两列都打出来，哪个像正常工程量（比如 23.5、4.8）就用哪个——比翻手册快。\n\n## 连不上时不会等 21 秒\n\nv1.2.0 起 `connect` 也有超时了。这一步以前是漏的，而且漏得很难受：设备 IP 存在、主机却没开机的时候，`connect` 会走系统默认的 SYN 重传，**等满 21 秒**。\n\n同一台机器上量了对照：\n\n| 实现 | 连 10.255.255.1:502 耗时 |\n|---|---|\n| 系统 `TcpClient.Connect` | **21,030 ms** |\n| 采集器 v1.1.0（阻塞 connect） | 同样等满 |\n| 采集器 v1.2.0 | **2,105 ms**（上限 2000 ms） |\n\n做法是标准的非阻塞 connect + `select`，但有三个 Windows 特有的坑，每个都实测踩过。\n\n**坑一：`fd_set` 里的 `SOCKET` 是 8 字节对齐成员，句柄必须写在偏移 8。**\n\n```c\ntypedef struct fd_set { u_int fd_count; SOCKET fd_array[64]; } fd_set;   /* sizeof = 520 */\n```\n\n`SOCKET` 在 64 位下是 `UINT_PTR`（8 字节），所以 `fd_array` 从偏移 **8** 开始，偏移 4~7 是结构体 padding。第一版把句柄写在偏移 4，等于写进了 padding，`select` 看到空集，立刻返回 `-1`——现象是\"select 一调用就失败，耗时 0 毫秒\"。\n\n**坑二：连接被拒时，Windows 不把 socket 标成\"可写\"，而是塞进 `exceptfds`。**\n\n只等 `writefds` 的话，请求被拒绝（对面回 RST）不会被立刻发现，会一路等到超时才报错。实测 127.0.0.1:1 白等 3 秒。把 `exceptfds` 也一起等之后，`select` 立刻返回，`ecount` 变 1。\n\n| 等哪些集合 | 127.0.0.1:1（无人监听）的反应 |\n|---|---|\n| 只等 `writefds` | `select` 返回 0，等满超时 |\n| 等 `writefds` + `exceptfds` | `select` 返回 1、`ecount=1",
+      "screenshot": null,
+      "sha256": "d2099498e70d686fabf47f320ace7a6774af6a077c64cd903b97f23c62f141cb",
+      "size": 143454,
+      "tags": [
+        "工业",
+        "采集"
+      ],
+      "title": "Modbus 采集器",
+      "version": "1.0.0"
+    },
+    "site_checklist": {
+      "color": "#ca8a04",
+      "desc": "现场巡检清单工具：逐项勾选、记录结果，输出可归档的巡检记录。",
+      "emoji": "📋",
+      "entry": "site_checklist.impor",
+      "home": "apps/site_checklist",
+      "kind": "tool",
+      "name": "site_checklist",
+      "readme": "# site_checklist —— 现场巡检清单\n\n逐项引导填写，自动判定合格/不合格，最后出一份能打印签字的 HTML 记录。\n\n**为什么不是「填好的表 → 判定」**：那种做法和 `inspection_report` 重复了。清单的价值在**逐项引导**——不填完就出不了记录，这才叫清单。手写表格最常见的失效不是判错，是**漏项**：热了跳过一项，冷了又跳过一项，月底对不上。\n\n## 用法\n\n```powershell\napps\\site_checklist\\site_checklist.exe                  # 用同目录 checklist-template.txt\napps\\site_checklist\\site_checklist.exe 张工 夜班          # 带巡检人和班次\napps\\site_checklist\\site_checklist.exe 我的模板.txt 张工 夜班\n```\n\n第一个参数只有**确实是个文件**才当模板，否则当巡检人——现场没人愿意先敲一遍模板名才轮到自己填名字。\n\n## 模板格式\n\n每行一项，`|` 分隔：\n\n```\n项目名|类型|判据|说明\n出口压力|num|0.60~0.80|MPa\n油位|enum|正常,偏低,缺油|视镜\n急停|bool|正常|按一次\n管道泄漏|text||写位置\n```\n\n| 类型 | 判据写法 | 合格条件 |\n|---|---|---|\n| num | `0.60~0.80` / `>=8` / `<=95` | 落在区间内 |\n| enum | `正常,偏低,缺油` | 等于**第一项** |\n| bool | 任意 | 输入 正常/OK/是/Y/1 |\n| text | 空 | 只记录，不判定 |\n\n`#` 开头的行是注释，第一行注释当标题。\n\n## 三种「不该假装」的判定\n\n这三条是刻意设计的，不是遗漏：\n\n1. **数字项填了非数字 → 判「未识别」，不是「不合格」**\n   `to_num(\"正常\")` 会安静地返回 0，于是「出口压力」填成「正常」就被判成不合格，记录里看着像设备超压——实际是填错格了。清单可以拒收，但不能编造结论。\n2. **直接回车跳过 → 判「未填」**\n   不当作合格，也不当作不合格。空着就是空着。\n3. **有不合格或未填项时，页面上会多一行红字**\n   「本记录不能作为合格结论使用，需复检并注明原因」。一份全是空格的巡检记录，比没有记录更危险。\n\n## 输出\n\n`巡检记录-YYYYMMDD-HHMMSS.html`，浏览器打开 → Ctrl+P → 签字。\n\n样式按打印做了处理：`@media print` 里去掉页边距、隐藏屏幕专用元素，A4 一页装得下 11~15 项。\n\n## 实测（2026-12-16）\n\n输入 11 项（其中「储气罐压力」故意填文字「正常」，管道泄漏留空）：\n\n```\n汇总：合格 7   不合格 1   未填 1   记录 2\n```\n\n生成 HTML 2,384 字节，判定列正确渲染为 `ok`/`miss`/`bad` 三种样式，\n「未识别」出现在第 2 行（就是故意填错的那项）。\n\n## 坑（写 Impor 代码时会遇到）\n\n**转义符是反斜杠 `\\`，不是双写引号。** Impor 认 `\\\"` `\\'` `\\\\` `\\n` `\\r` `\\t`\n`\\{` `\\}`（见 `impor/lexer.py` 的 `_ESCAPE_MAP`，2026-12-16 在 `imporc.exe` 产物上\n逐个实测通过）。\n\n写 `class=\"\"ok\"\"` **得不到两个引号**：`\"\"` 在词法阶段被整个吞掉，输出变成\n`class=`，而且不报错——只是安静地少两个字符。我第一次就是这么写的，HTML\n结构看着还在，样式和 charset 声明全丢了。\n\n本文件统一用单引号写 HTML 属性（`class='ok'`，HTML 合法，比 `\\\"` 少打一个\n反斜杠）。等价写法是 `class=\\\"ok\\\"`。\n\n关联的另一条：`{` `}` 在字符串里是插值符。要输出字面花括号，正确写法是\n`\\{` `\\}`——C 后端会吐两条 `unknown escape sequence` 警告，但结果是对的\n（tcc 把不认识的转义当原字符）。本文件改用 `@LB@` / `@RB@` 占位再\n`strreplace`，纯粹是为了不让编译日志里出现警告噪音。",
+      "screenshot": null,
+      "sha256": "a644db19fd8c6a351f6440a27a441533aa0a2372ee16c42f3e0a1a8eeb097514",
+      "size": 12022,
+      "tags": [
+        "工业",
+        "工具"
+      ],
+      "title": "巡检清单",
+      "version": "1.0.0"
+    },
+    "snake": {
+      "color": "#16a34a",
+      "desc": "终端版贪吃蛇，含移动、吃食、撞墙判定与计分。",
+      "emoji": "🐍",
+      "entry": "snake.impor",
+      "home": "examples/snake.impor",
+      "kind": "game",
+      "name": "snake",
+      "readme": "终端版贪吃蛇，含移动、吃食、撞墙判定与计分。",
+      "screenshot": null,
+      "sha256": "279a0afb7504c4e07fe7cb7ffe8198386b12ec2efca39431302e9874e6e2464c",
+      "size": 2312,
+      "tags": [
+        "游戏"
+      ],
+      "title": "贪吃蛇",
+      "version": "1.0.0"
+    }
+  }
+}
