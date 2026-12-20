@@ -1,0 +1,22 @@
+// edge.impor —— 边界用例，7 个都能跑
+// 运行：impor edge.impor
+import textdiff
+
+def tcase(name, a, b, ctx)
+    var st = textdiff.stats(a, b)
+    print("[" + name + "] 新增", st[0], "删除", st[1], "相同", st[2],
+          "相似度", textdiff.similarity(a, b), "%")
+    var d = textdiff.unified(a, b, ctx)
+    if d == ""
+        print("  (无输出)")
+    else
+        print(d)
+    return 0
+
+tcase("完全相同", "a\nb\n", "a\nb\n", 3)
+tcase("左边空", "", "x\ny\n", 3)
+tcase("右边空", "x\ny\n", "", 3)
+tcase("完全不同", "a\nb\n", "c\nd\n", 3)
+tcase("末尾换行差异", "a\n", "a", 3)
+tcase("单行改动 ctx=0", "keep\nold\nkeep2\n", "keep\nnew\nkeep2\n", 0)
+tcase("全是空行", "\n\n\n", "\n", 3)
