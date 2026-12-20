@@ -215,15 +215,6 @@
         "sha256": "279a0afb7504c4e07fe7cb7ffe8198386b12ec2efca39431302e9874e6e2464c",
         "url": "snake-1.0.0.zip"
       }
-    },
-    "textdiff": {
-      "1.0.0": {
-        "description": "行级文本对比：给两份文本输出统一 diff、增删统计和相似度，用来判断日志或配置差在哪",
-        "entry": "textdiff.impor",
-        "module": "textdiff",
-        "sha256": "e723b68339f10b82ca90f88ba75359db271676466eae2e35bdc934438070ce09",
-        "url": "textdiff-1.0.0.zip"
-      }
     }
   }
 }
