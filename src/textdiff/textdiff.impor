@@ -1,0 +1,293 @@
+// textdiff.impor —— 行级文本对比（库）
+// ---------------------------------------------------------------------------
+// 干什么：给两份文本，说清楚「哪一行删了、哪一行加了、差在哪一段」。
+//         输出 unified diff，和 git diff / diff -u 是同一个格式。
+//
+// 为什么需要：改配置、对日志、比两次导出结果，人眼逐行看一定漏。
+//         外部有 diff 和 fc，但那是别的程序；这个包是 Impor 自己算的
+//         行级对齐（LCS），结果格式固定，能直接塞进脚本和报告。
+//
+// 当库用：
+//     import textdiff
+//     textdiff.similarity(a, b)        -> 0..100 的整数百分比
+//     textdiff.stats(a, b)             -> [新增行数, 删除行数, 相同行数]
+//     textdiff.unified(a, b, 3)        -> diff 文本（上下文 3 行）
+//     textdiff.diff_ops(a, b)          -> [["="|"-"|"+", 行], ...]
+//
+// 想看实际输出：跑包里的 demo.impor
+//     impor <安装目录>/textdiff/demo.impor
+//
+// 已知边界（写清楚比藏着好）：
+//   - 按行比较，不按字符。一行的内部改动算「删一行 + 加一行」。
+//   - 中间段超过 LIMIT 行时不再建表，退化成整块删除 + 整块新增。
+//     1 万行对 1 万行是一亿个格子，建表会把内存吃光，这里选择给粗结果。
+//   - 只按 UTF-8 读（filewrite/fileread 的约定），GBK 文本会出现乱码。
+// ---------------------------------------------------------------------------
+
+const VER = "1.0.0"
+
+// LCS 表最多撑到这个行数，超过就退化。1500×1500 = 225 万格。
+var LIMIT = 1500
+
+// ============ 行切分 ============
+// 按 \n 切，去掉行尾 \r；末尾换行不产生空行。
+def to_lines(text)
+    var out = []
+    var raw = strsplit(text, "\n")
+    var last = len(raw) - 1
+    var i = 0
+    while i < len(raw)
+        var s = raw[i]
+        if len(s) > 0 and strcut(s, len(s) - 1, len(s)) == "\r"
+            set s = strcut(s, 0, len(s) - 1)
+        var skip = 0
+        if i == last and s == ""
+            set skip = 1
+        if skip == 0
+            arrappend(out, s)
+        set i = i + 1
+    return out
+
+// ============ 公共前后缀 ============
+// 先砍掉首尾相同的行，中间要建表的段就短很多。
+def common_prefix(al, bl)
+    var n = len(al)
+    if len(bl) < n
+        set n = len(bl)
+    var i = 0
+    while i < n and al[i] == bl[i]
+        set i = i + 1
+    return i
+
+def common_suffix(al, bl, cap)
+    var i = 0
+    var la = len(al) - 1
+    var lb = len(bl) - 1
+    while i < cap and al[la - i] == bl[lb - i]
+        set i = i + 1
+    return i
+
+// ============ LCS 对齐 ============
+// Impor 不支持给列表元素单独赋值（set a[i] = x 会报 E2002），
+// 所以表按「先拼一行、再挂到表上」的方式建，不做逐格写入。
+def lcs_push(al, bl, ops)
+    var m = len(al)
+    var n = len(bl)
+    if m == 0
+        var t = 0
+        while t < n
+            arrappend(ops, ["+", bl[t]])
+            set t = t + 1
+        return 0
+    if n == 0
+        var u = 0
+        while u < m
+            arrappend(ops, ["-", al[u]])
+            set u = u + 1
+        return 0
+
+    var dp = []
+    var i = 0
+    while i <= m
+        var row = []
+        var j = 0
+        while j <= n
+            var v = 0
+            if i > 0 and j > 0
+                if al[i - 1] == bl[j - 1]
+                    set v = dp[i - 1][j - 1] + 1
+                else
+                    var up = dp[i - 1][j]
+                    var lf = row[j - 1]
+                    if up > lf
+                        set v = up
+                    else
+                        set v = lf
+            arrappend(row, v)
+            set j = j + 1
+        arrappend(dp, row)
+        set i = i + 1
+
+    // 倒着回溯，最后整体反转
+    var rev = []
+    var ii = m
+    var jj = n
+    while ii > 0 or jj > 0
+        var done = 0
+        if ii > 0 and jj > 0
+            if al[ii - 1] == bl[jj - 1]
+                arrappend(rev, ["=", al[ii - 1]])
+                set ii = ii - 1
+                set jj = jj - 1
+                set done = 1
+        if done == 0
+            if jj > 0
+                if ii == 0 or dp[ii][jj - 1] >= dp[ii - 1][jj]
+                    arrappend(rev, ["+", bl[jj - 1]])
+                    set jj = jj - 1
+                else
+                    arrappend(rev, ["-", al[ii - 1]])
+                    set ii = ii - 1
+            else
+                arrappend(rev, ["-", al[ii - 1]])
+                set ii = ii - 1
+
+    var k = len(rev) - 1
+    while k >= 0
+        arrappend(ops, rev[k])
+        set k = k - 1
+    return 0
+
+// ============ 对外：操作序列 ============
+def diff_ops(a, b)
+    var al = to_lines(a)
+    var bl = to_lines(b)
+    var ops = []
+    var n1 = len(al)
+    var n2 = len(bl)
+
+    var p = common_prefix(al, bl)
+    var cap = n1
+    if n2 < cap
+        set cap = n2
+    set cap = cap - p
+    var s = common_suffix(al, bl, cap)
+
+    var i = 0
+    while i < p
+        arrappend(ops, ["=", al[i]])
+        set i = i + 1
+
+    var am = []
+    var bm = []
+    set i = p
+    while i < n1 - s
+        arrappend(am, al[i])
+        set i = i + 1
+    set i = p
+    while i < n2 - s
+        arrappend(bm, bl[i])
+        set i = i + 1
+
+    if len(am) > LIMIT or len(bm) > LIMIT
+        var q = 0
+        while q < len(am)
+            arrappend(ops, ["-", am[q]])
+            set q = q + 1
+        set q = 0
+        while q < len(bm)
+            arrappend(ops, ["+", bm[q]])
+            set q = q + 1
+    else
+        lcs_push(am, bm, ops)
+
+    set i = n1 - s
+    while i < n1
+        arrappend(ops, ["=", al[i]])
+        set i = i + 1
+    return ops
+
+// ============ 对外：统计 ============
+def stats(a, b)
+    var ops = diff_ops(a, b)
+    var add = 0
+    var del = 0
+    var same = 0
+    var i = 0
+    while i < len(ops)
+        if ops[i][0] == "+"
+            set add = add + 1
+        if ops[i][0] == "-"
+            set del = del + 1
+        if ops[i][0] == "="
+            set same = same + 1
+        set i = i + 1
+    return [add, del, same]
+
+// 相似度：相同的行各算两份，总份数是两份文本行数之和。
+// 返回整数百分比，不用浮点——拼进度、写报告都不需要小数点。
+def similarity(a, b)
+    var st = stats(a, b)
+    var total = st[0] + st[1] + st[2] + st[2]
+    if total == 0
+        return 100
+    return int((st[2] * 200) / total)
+
+// ============ 对外：unified diff 文本 ============
+def unified(a, b, ctx)
+    var ops = diff_ops(a, b)
+    var n = len(ops)
+
+    // 每行对应的旧文件行号 / 新文件行号（1 基，和 diff 一致）
+    var oln = []
+    var nln = []
+    var o = 1
+    var nn = 1
+    var i = 0
+    while i < n
+        arrappend(oln, o)
+        arrappend(nln, nn)
+        if ops[i][0] != "+"
+            set o = o + 1
+        if ops[i][0] != "-"
+            set nn = nn + 1
+        set i = i + 1
+
+    var buf = ""
+    var last_end = -1
+    set i = 0
+    while i < n
+        if ops[i][0] != "="
+            // 往前带 ctx 行上下文，但不能和上一段重叠
+            var s = i - ctx
+            if s <= last_end
+                set s = last_end + 1
+            if s < 0
+                set s = 0
+
+            // 往后吃掉连续的变化行
+            var e = i
+            var more = 1
+            while more == 1
+                if e + 1 < n and ops[e + 1][0] != "="
+                    set e = e + 1
+                else
+                    set more = 0
+
+            var ee = e + ctx
+            if ee > n - 1
+                set ee = n - 1
+
+            var oc = 0
+            var nc = 0
+            var q = s
+            while q <= ee
+                if ops[q][0] != "+"
+                    set oc = oc + 1
+                if ops[q][0] != "-"
+                    set nc = nc + 1
+                set q = q + 1
+
+            set buf = buf + "@@ -" + str(oln[s]) + "," + str(oc) + " +" + str(nln[s]) + "," + str(nc) + " @@\n"
+            set q = s
+            while q <= ee
+                if ops[q][0] == "="
+                    set buf = buf + " " + ops[q][1] + "\n"
+                if ops[q][0] == "-"
+                    set buf = buf + "-" + ops[q][1] + "\n"
+                if ops[q][0] == "+"
+                    set buf = buf + "+" + ops[q][1] + "\n"
+                set q = q + 1
+
+            set last_end = ee
+            set i = ee + 1
+        else
+            set i = i + 1
+
+    return buf
+
+export to_lines
+export diff_ops
+export stats
+export similarity
+export unified
