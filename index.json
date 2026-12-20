@@ -2,150 +2,225 @@
   "packages": {
     "calc": {
       "1.0.0": {
+        "description": "四则运算与幂，最小可 import 的库范例",
+        "entry": "calc.impor",
+        "module": "calc",
         "sha256": "769f4be34d2f909887f49070b98a07e29ba070d0cd15fe2c7dc1815694f1a146",
         "url": "calc-1.0.0.zip"
       }
     },
     "device_log_cleaner": {
       "1.0.0": {
+        "description": "把 PLC / HMI / 变频器各不相同的日志统一成可排序、可过滤的 CSV",
+        "entry": "device_log_cleaner.impor",
+        "module": "device_log_cleaner",
         "sha256": "aaa2c6f6f81a5f29dd6b21c5dea5394191de9410989575de56a2582a6756ddac",
         "url": "device_log_cleaner-1.0.0.zip"
       }
     },
     "game_2048": {
       "1.0.0": {
+        "description": "终端版 2048，含合并、移动与随机生成",
+        "entry": "game_2048.impor",
+        "module": "game_2048",
         "sha256": "91cf0b9a1b4b113781c8ea0f1783a8e11c0dec255d9ea0e64fa5c2bf89d5b412",
         "url": "game_2048-1.0.0.zip"
       }
     },
     "guess": {
       "1.0.0": {
+        "description": "猜数字，验证输入输出与分支循环",
+        "entry": "guess.impor",
+        "module": "guess",
         "sha256": "444c68241c8f5f0a7752fadd2f410bc7cbd4d9ce8366a96931fe68f3a45f6c02",
         "url": "guess-1.0.0.zip"
       }
     },
     "impor_action": {
       "1.0.0": {
+        "description": "扫描目录里的 .impor 统计行数，编译成独立 exe 当 CI 检查用",
+        "entry": "main.impor",
+        "module": "impor_action",
         "sha256": "c7091dbf057aad2866381f7b61be0a02aa9ef8206551f5a235d60c0179c00469",
         "url": "impor_action-1.0.0.zip"
       }
     },
     "impor_bench": {
       "1.0.0": {
+        "description": "基准与压测脚本组，量语言和运行时的真实耗时，不靠感觉下结论",
+        "entry": "bench.impor",
+        "module": "impor_bench",
         "sha256": "3168fde3d52d51b3f42d0acf73d06327368309bf8045fe6aaa1474504c45baf7",
         "url": "impor_bench-1.0.0.zip"
       }
     },
     "impor_binhttp": {
       "1.0.0": {
+        "description": "用 winsock 裸 send 发图片和任意二进制，验证传输层不被 NUL 截断",
+        "entry": "server.impor",
+        "module": "impor_binhttp",
         "sha256": "f2d7626a9534b897f50124558f9c7e1514f2d43a1d4287d8962440e6f161561f",
         "url": "impor_binhttp-1.0.0.zip"
       }
     },
     "impor_browser_dom": {
       "1.0.0": {
+        "description": "从 Impor 读回页面 DOM 状态，并持续接收页面事件",
+        "entry": "read_dom.impor",
+        "module": "impor_browser_dom",
         "sha256": "953a56d888556e8831378724f68cb33e852c97d92f897d0bd98ca890a734f753",
         "url": "impor_browser_dom-1.0.0.zip"
       }
     },
     "impor_focus": {
       "3.6.17": {
+        "description": "25 分钟专注 + 5 分钟休息的计时器，作者日常真的在用",
+        "entry": "focus.impor",
+        "module": "impor_focus",
         "sha256": "956cc0ed71b7eb739a9060240a376c8e3c30d93310ccf9c0e3d3f2e743fe1a08",
         "url": "impor_focus-3.6.17.zip"
       }
     },
     "impor_frontend": {
       "1.0.0": {
+        "description": "状态存 localStorage、多输入框批量读回的前端交互闭环",
+        "entry": "app.impor",
+        "module": "impor_frontend",
         "sha256": "55fb09264ff2c2815d93a39f9a2cd5a97601a482e731b49e46adaa92f8a8fafc",
         "url": "impor_frontend-1.0.0.zip"
       }
     },
     "impor_httpbin": {
       "1.0.0": {
+        "description": "HTTP bin 参考应用，路由与响应构造复用 std/http",
+        "entry": "server.impor",
+        "module": "impor_httpbin",
         "sha256": "108957cebf4a475edb3ac3fc4780c77ecdc85a0e5df0eaaca801627523df019a",
         "url": "impor_httpbin-1.0.0.zip"
       }
     },
     "impor_httpd": {
       "1.0.0": {
+        "description": "从 listen 到路由到静态文件的完整 HTTP 服务器",
+        "entry": "server.impor",
+        "module": "impor_httpd",
         "sha256": "72806c32598963b6a9998ef79a3a7278a2166b942f8d9f43e0bb81bbd2f9c784",
         "url": "impor_httpd-1.0.0.zip"
       }
     },
     "impor_registry": {
       "1.0.0": {
+        "description": "用 Impor 自己写的包源服务端，实现 index.json 与归档下载两条协议",
+        "entry": "server.impor",
+        "module": "impor_registry",
         "sha256": "ffb9662f4a2ff1dd3b77d774dfcae06e5b6be95a32c4ea59d3ecd51f7d3de28b",
         "url": "impor_registry-1.0.0.zip"
       }
     },
     "impor_sqlite_report": {
       "1.0.0": {
+        "description": "CSV → SQLite（Windows 自带 winsqlite3.dll）→ 按区域聚合 → HTML 报表",
+        "entry": "report.impor",
+        "module": "impor_sqlite_report",
         "sha256": "db18e16e7e7f562b780b452d8255da8d61117e464b52d3be207b12694a9d08c0",
         "url": "impor_sqlite_report-1.0.0.zip"
       }
     },
     "impor_ssg": {
       "1.0.0": {
+        "description": "把 content/*.md 加模板渲染成 _site/*.html 的静态站点生成器",
+        "entry": "ssg.impor",
+        "module": "impor_ssg",
         "sha256": "dc02cecdf818b3772f12ec2c697a41480113a38d57bdd780e4c958bf89bcfdab",
         "url": "impor_ssg-1.0.0.zip"
       }
     },
     "impor_studio": {
       "1.0.0": {
+        "description": "一个 exe 里跑完数据库、聚合和网页，双击就能用",
+        "entry": "app.impor",
+        "module": "impor_studio",
         "sha256": "0a45953c9204eb67b2efa0cf5f4c1fda495508f53a18638dafe8972a43447abf",
         "url": "impor_studio-1.0.0.zip"
       }
     },
     "impor_supervise": {
       "1.0.0": {
+        "description": "探活、卡死判定、退避重启、优雅停机的进程守护",
+        "entry": "supervisor.impor",
+        "module": "impor_supervise",
         "sha256": "6bef1fbd431d6b219db1f3caef6fee3b155ac5137b009a02db6750af92badf1f",
         "url": "impor_supervise-1.0.0.zip"
       }
     },
     "impor_todo": {
       "1.0.0": {
+        "description": "表单提交、列表渲染、局部刷新、删除同步的完整页面交互",
+        "entry": "todo.impor",
+        "module": "impor_todo",
         "sha256": "d9f670249c3fa4702fa42a62fc3fa2611aa274e4f92687ae3623384a34ff5eda",
         "url": "impor_todo-1.0.0.zip"
       }
     },
     "impor_ui": {
       "1.0.0": {
+        "description": "UI 组件演示，展示控件与布局",
+        "entry": "demo.impor",
+        "module": "impor_ui",
         "sha256": "b9d3782957aad3359b037ea2abe5261c98205957c18b31c883f7763c0de50531",
         "url": "impor_ui-1.0.0.zip"
       }
     },
     "impor_wasm_dom": {
       "1.0.0": {
+        "description": "由 .impor 直接生成带 import 节的 WASM，能进出 DOM",
+        "entry": "emit.impor",
+        "module": "impor_wasm_dom",
         "sha256": "c3e32b8a66c95c05b249997aa2c8476a015756cc2e7972600380dd5647baf4a2",
         "url": "impor_wasm_dom-1.0.0.zip"
       }
     },
     "inspection_report": {
       "1.0.0": {
+        "description": "读 CSV 检测数据生成单文件 HTML 报告，可直接打印成 PDF",
+        "entry": "inspection_report.impor",
+        "module": "inspection_report",
         "sha256": "822d34f8ac6f768601056923372fd6d688ccc5ab4e9121f3de89a87b45d88e01",
         "url": "inspection_report-1.0.0.zip"
       }
     },
     "modbus_poll": {
       "1.0.0": {
+        "description": "连 Modbus TCP 设备读一段寄存器，打印成表并存 CSV",
+        "entry": "modbus_poll.impor",
+        "module": "modbus_poll",
         "sha256": "d2099498e70d686fabf47f320ace7a6774af6a077c64cd903b97f23c62f141cb",
         "url": "modbus_poll-1.0.0.zip"
       }
     },
     "site_checklist": {
       "1.0.0": {
+        "description": "逐项引导填写、自动判定合格与否、出可签字打印的 HTML 记录",
+        "entry": "site_checklist.impor",
+        "module": "site_checklist",
         "sha256": "a644db19fd8c6a351f6440a27a441533aa0a2372ee16c42f3e0a1a8eeb097514",
         "url": "site_checklist-1.0.0.zip"
       }
     },
     "snake": {
       "1.0.0": {
+        "description": "终端版贪吃蛇，含撞墙判定与计分",
+        "entry": "snake.impor",
+        "module": "snake",
         "sha256": "279a0afb7504c4e07fe7cb7ffe8198386b12ec2efca39431302e9874e6e2464c",
         "url": "snake-1.0.0.zip"
       }
     },
     "strutil": {
       "0.1.0": {
+        "description": "字符串小工具：重复、左右填充、反转、字符计数、画 ASCII 框",
+        "entry": "strutil.impor",
+        "module": "strutil",
         "sha256": "04276c3c10dfc27254f1288723935df076bba13465af7f2b0ad63ef05e677ef4",
         "url": "strutil-0.1.0.zip"
       }
