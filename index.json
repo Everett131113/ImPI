@@ -143,6 +143,12 @@
         "sha256": "279a0afb7504c4e07fe7cb7ffe8198386b12ec2efca39431302e9874e6e2464c",
         "url": "snake-1.0.0.zip"
       }
+    },
+    "strutil": {
+      "0.1.0": {
+        "sha256": "04276c3c10dfc27254f1288723935df076bba13465af7f2b0ad63ef05e677ef4",
+        "url": "strutil-0.1.0.zip"
+      }
     }
   }
 }
