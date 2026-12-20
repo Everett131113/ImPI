@@ -28,16 +28,22 @@ description = "一句话说明这个库干什么"
 `mylib.impor`：
 
 ```impor
-fun hello(name) {
+def hello(name)
     return "你好, " + name
-}
+
+export hello
 ```
 
-**三条硬要求：**
+> Impor 用缩进分块，**没有花括号、没有冒号**；函数用 `def`（不是 `fun`），末尾要 `export` 出去，否则 `import` 不到。
+
+**四条硬要求：**
 
 1. 入口文件真的存在，别人 `import <包名>` 能跑通
-2. 变量要写 `var x = 1`，不能直接 `x = 1`（否则报 `E1008 Impor has no implicit globals`）
-3. 包名只能小写字母、数字、下划线，且不能和已有包重名
+2. 函数用 `def name(参数)` + 缩进函数体，结尾 `export name`
+3. 变量要写 `var x = 1`，不能直接 `x = 1`（否则报 `E1008 Impor has no implicit globals`）
+4. 包名只能小写字母、数字、下划线，且不能和已有包重名
+
+这四条是最容易踩的。`strutil` 那个投稿示例第一次就是因为写成了 `fun hello(name) { ... }`，装上了但一 import 就报 `E1008`。
 
 想照着抄，看仓库里的 `calc` 包就知道了。
 
