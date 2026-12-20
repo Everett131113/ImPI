@@ -1,0 +1,10 @@
+[project]
+name = "calc"
+version = "1.0.0"
+entry = "calc.impor"
+sandbox_default = false
+
+[module_search_paths]
+paths = ["./lib"]
+
+[dependencies]

@@ -1,0 +1,10 @@
+[project]
+name = "device_log_cleaner"
+version = "1.0.0"
+entry = "device_log_cleaner.impor"
+sandbox_default = false
+
+[module_search_paths]
+paths = ["./lib"]
+
+[dependencies]

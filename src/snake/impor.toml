@@ -1,0 +1,10 @@
+[project]
+name = "snake"
+version = "1.0.0"
+entry = "snake.impor"
+sandbox_default = false
+
+[module_search_paths]
+paths = ["./lib"]
+
+[dependencies]

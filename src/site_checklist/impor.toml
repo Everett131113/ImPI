@@ -1,0 +1,10 @@
+[project]
+name = "site_checklist"
+version = "1.0.0"
+entry = "site_checklist.impor"
+sandbox_default = false
+
+[module_search_paths]
+paths = ["./lib"]
+
+[dependencies]

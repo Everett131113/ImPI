@@ -1,0 +1,4 @@
+import calc
+print(calc.add(2, 3))
+print(calc.mul(6, 7))
+print(calc.power(2, 10))

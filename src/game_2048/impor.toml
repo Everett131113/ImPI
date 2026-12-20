@@ -1,0 +1,10 @@
+[project]
+name = "game_2048"
+version = "1.0.0"
+entry = "game_2048.impor"
+sandbox_default = false
+
+[module_search_paths]
+paths = ["./lib"]
+
+[dependencies]

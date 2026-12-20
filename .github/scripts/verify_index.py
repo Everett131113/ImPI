@@ -110,6 +110,67 @@ def check_zip(path, name, ver, errors, warnings, idx_entry=""):
                 warnings.append("%s: 含非预期扩展名 %s" % (os.path.basename(path), n))
 
 
+# 与 apps/impor_store/mirror_src.py 保持一致的镜像规则：
+# 只镜像人写的文本源码，跳过数据文件和生成物。
+MIRROR_EXT = {
+    ".impor", ".toml", ".md", ".txt", ".json", ".html", ".htm",
+    ".css", ".js", ".c", ".h", ".yml", ".yaml", ".svg",
+}
+MIRROR_MAX = 200 * 1024
+
+
+def _mirrored_files(zip_path):
+    """zip 里应当出现在 src/<包名>/ 下的文件：{相对路径: 字节}。"""
+    want = {}
+    with zipfile.ZipFile(zip_path) as z:
+        for m in z.infolist():
+            if m.is_dir():
+                continue
+            rel = m.filename
+            if "__pycache__" in rel or rel.startswith("."):
+                continue
+            if os.path.splitext(rel)[1].lower() not in MIRROR_EXT:
+                continue
+            if m.file_size > MIRROR_MAX:
+                continue
+            want[rel] = z.read(m)
+    return want
+
+
+def check_src_mirror(root, name, zip_path, errors):
+    """src/<包名>/ 必须与 zip 内的源码逐字节一致。
+
+    这道检查的意义：审核者在网页上看的是 src/，实际执行的是 zip。
+    如果两者能不一致，就等于审核给人看的是一套、跑的是另一套。
+    """
+    want = _mirrored_files(zip_path)
+    if not want:
+        return
+    src_dir = os.path.join(root, "src", name)
+    if not os.path.isdir(src_dir):
+        errors.append("%s: 缺少源码镜像 src/%s/。审核者在网页上打不开 zip，"
+                      "没有镜像就只能靠简介猜。" % (name, name))
+        return
+
+    got = {}
+    for dp, _, fns in os.walk(src_dir):
+        for fn in fns:
+            full = os.path.join(dp, fn)
+            rel = os.path.relpath(full, src_dir).replace("\\", "/")
+            with open(full, "rb") as f:
+                got[rel] = f.read()
+
+    for rel, data in sorted(want.items()):
+        if rel not in got:
+            errors.append("src/%s: 缺 %s（zip 里有，镜像里没有）" % (name, rel))
+        elif got[rel] != data:
+            errors.append("src/%s/%s: 与 zip 内容不一致，有人只改了一边" % (name, rel))
+    for rel in sorted(got):
+        if rel not in want:
+            errors.append("src/%s/%s: 镜像里有、zip 里没有。不会被执行，但会误导审核。"
+                          % (name, rel))
+
+
 def changed_against_base(base):
     """返回相对 base 变动过的文件路径集合。"""
     try:
@@ -190,6 +251,7 @@ def main():
                               "    名单: %s\n    实际: %s" % (name, ver, expect, got))
                 continue
             check_zip(full, name, ver, errors, warnings, str(info.get("entry") or ""))
+            check_src_mirror(ROOT, name, full, errors)
             checked += 1
 
     # 已有包不允许被替换（防止 PR 偷偷换掉已发布的版本）

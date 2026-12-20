@@ -1,0 +1,10 @@
+[project]
+name = "impor_browser_dom"
+version = "1.0.0"
+entry = "read_dom.impor"
+sandbox_default = false
+
+[module_search_paths]
+paths = ["./lib"]
+
+[dependencies]

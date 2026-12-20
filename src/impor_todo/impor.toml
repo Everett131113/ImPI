@@ -1,0 +1,10 @@
+[project]
+name = "impor_todo"
+version = "1.0.0"
+entry = "todo.impor"
+sandbox_default = false
+
+[module_search_paths]
+paths = ["./lib"]
+
+[dependencies]

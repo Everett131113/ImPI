@@ -1,0 +1,10 @@
+[project]
+name = "impor_wasm_dom"
+version = "1.0.0"
+entry = "emit.impor"
+sandbox_default = false
+
+[module_search_paths]
+paths = ["./lib"]
+
+[dependencies]

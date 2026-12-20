@@ -1,0 +1,10 @@
+[project]
+name = "inspection_report"
+version = "1.0.0"
+entry = "inspection_report.impor"
+sandbox_default = false
+
+[module_search_paths]
+paths = ["./lib"]
+
+[dependencies]

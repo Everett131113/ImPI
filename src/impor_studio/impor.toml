@@ -1,0 +1,10 @@
+[project]
+name = "impor_studio"
+version = "1.0.0"
+entry = "app.impor"
+sandbox_default = false
+
+[module_search_paths]
+paths = ["./lib"]
+
+[dependencies]

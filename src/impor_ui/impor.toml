@@ -1,0 +1,10 @@
+[project]
+name = "impor_ui"
+version = "1.0.0"
+entry = "demo.impor"
+sandbox_default = false
+
+[module_search_paths]
+paths = ["./lib"]
+
+[dependencies]

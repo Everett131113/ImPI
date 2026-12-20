@@ -1,0 +1,10 @@
+[project]
+name = "modbus_poll"
+version = "1.0.0"
+entry = "modbus_poll.impor"
+sandbox_default = false
+
+[module_search_paths]
+paths = ["./lib"]
+
+[dependencies]
