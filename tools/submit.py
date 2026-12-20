@@ -129,6 +129,21 @@ def self_check(pkg_dir, meta):
     if not os.path.isfile(os.path.join(pkg_dir, "README.md")):
         errors.append("没有 README.md。审核者要靠它判断这个包干什么、怎么用、验证过什么。")
 
+    # 编译产物不是源码。留着会把 zip 撑大、把 diff 淹掉，而且它们每次编译都变，
+    # 同一个包两次打包 sha256 就不一样了，审核时根本对不上。
+    junk = []
+    for root, dirs, files in os.walk(pkg_dir):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        for fn in files:
+            low = fn.lower()
+            if "__run_exe_" in low or low.endswith((".exe", ".obj", ".pdb", ".lib", ".o", ".imgsrc")):
+                junk.append(os.path.relpath(os.path.join(root, fn), pkg_dir).replace(os.sep, "/"))
+    if junk:
+        more = "" if len(junk) <= 6 else " 等 %d 个" % len(junk)
+        errors.append("目录里有编译产物，删掉再投：%s%s。它们是本机跑出来的中间文件，"
+                      "不属于这个包，留着同一个包每次打包的 sha256 都会变。"
+                      % (", ".join(sorted(junk)[:6]), more))
+
     if "{" in src and "}" in src:
         warns.append("%s 里有花括号，Impor 用缩进分块，确认不是别的语言贴错了" % entry)
 
