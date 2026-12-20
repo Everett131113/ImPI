@@ -21,6 +21,13 @@ import zipfile
 SKIP_DIRS = {".git", "__pycache__", ".impor", ".pytest_cache", "dist", "node_modules"}
 SKIP_EXT = (".pyc", ".pyo", ".zip")
 
+# 与 verify_index.py、mirror_src.py 保持一致的镜像规则
+MIRROR_EXT = {
+    ".impor", ".toml", ".md", ".txt", ".json", ".html", ".htm",
+    ".css", ".js", ".c", ".h", ".yml", ".yaml", ".svg",
+}
+MIRROR_MAX = 200 * 1024
+
 
 def read_project(pkg_dir):
     """极简 impor.toml 读取：只认 [project] 段里的 name/version/entry/description。"""
@@ -111,6 +118,17 @@ def self_check(pkg_dir, meta):
     if "export" not in src:
         warns.append("%s 里没有 export，别人 import 后可能拿不到任何函数" % entry)
 
+    # 索引要能直接渲染成包列表，说明是硬要求：空着就没人知道这包干什么。
+    desc = " ".join((meta.get("description") or "").split())
+    if not desc:
+        errors.append("impor.toml 的 [project] 里没写 description。索引和包列表都读它，"
+                      "空着等于让人靠猜。")
+    elif len(desc) < 6:
+        errors.append("description 太短（%r）。一句话说清这个包解决什么问题。" % desc)
+
+    if not os.path.isfile(os.path.join(pkg_dir, "README.md")):
+        errors.append("没有 README.md。审核者要靠它判断这个包干什么、怎么用、验证过什么。")
+
     if "{" in src and "}" in src:
         warns.append("%s 里有花括号，Impor 用缩进分块，确认不是别的语言贴错了" % entry)
 
@@ -119,10 +137,49 @@ def self_check(pkg_dir, meta):
         warns.append("包目录里没有 %s.impor，安装时会把 %s 复制成 %s.impor"
                      % (name, meta["entry"], name))
 
-    if not os.path.isfile(os.path.join(pkg_dir, "README.md")):
-        warns.append("没有 README.md，详情页会是空的")
+    readme_path = os.path.join(pkg_dir, "README.md")
+    if os.path.isfile(readme_path):
+        with open(readme_path, "r", encoding="utf-8", errors="replace") as f:
+            readme = f.read()
+        if "```" not in readme and "    " not in readme:
+            warns.append("README.md 里没有代码示例。别人拿到手不知道怎么用，"
+                         "审核时也只能靠猜")
 
     return errors, warns
+
+
+def mirror_src(pkg_dir, repo_dir, name):
+    """把源码展开到 <repo>/src/<包名>/，让审核者能在网页上直接读到代码。
+
+    zip 在 GitHub 上是 binary，PR 里只会显示一行文件名。没有这份镜像，
+    审核者只能靠简介猜，等于没有审核。这里写的字节必须和 zip 里完全一致，
+    verify_index.py 会逐字节比对。
+    """
+    dst_root = os.path.join(repo_dir, "src", name)
+    written = 0
+    for root, dirs, files in os.walk(pkg_dir):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+        for fn in sorted(files):
+            if fn.endswith(SKIP_EXT) or fn.startswith("."):
+                continue
+            ext = os.path.splitext(fn)[1].lower()
+            if ext not in MIRROR_EXT:
+                continue
+            fp = os.path.join(root, fn)
+            if os.path.getsize(fp) > MIRROR_MAX:
+                print("提醒: %s 超过 %d KB，不进源码镜像（大多是生成物）"
+                      % (fn, MIRROR_MAX // 1024))
+                continue
+            rel = os.path.relpath(fp, pkg_dir).replace(os.sep, "/")
+            out = os.path.join(dst_root, rel.replace("/", os.sep))
+            os.makedirs(os.path.dirname(out) or dst_root, exist_ok=True)
+            with open(fp, "rb") as f:
+                data = f.read()
+            with open(out, "wb") as f:
+                f.write(data)
+            written += 1
+    print("源码镜像: src/%s/ 共 %d 个文件" % (name, written))
+    return written
 
 
 def main():
@@ -158,8 +215,15 @@ def main():
     print("sha256: %s" % sha)
 
     if not args.repo:
+        entry_preview = {
+            "url": zip_name,
+            "sha256": sha,
+            "description": meta.get("description") or "<一句话说清这个包解决什么问题>",
+            "entry": meta.get("entry") or (name + ".impor"),
+            "module": name,
+        }
         print("\n下一步：把 %s 放进 ImPI 仓库根目录，然后在 index.json 里加这一条：" % zip_name)
-        print(json.dumps({"packages": {name: {ver: {"url": zip_name, "sha256": sha}}}},
+        print(json.dumps({"packages": {name: {ver: entry_preview}}},
                          ensure_ascii=False, indent=2))
         return 0
 
@@ -186,11 +250,15 @@ def main():
         json.dump(index, f, ensure_ascii=False, indent=2, sort_keys=True)
         f.write("\n")
     print("已写入 index.json，当前共 %d 个包" % len(packages))
+
+    mirror_src(pkg_dir, args.repo, name)
+
     print("\n下一步：")
     print("  cd %s" % args.repo)
-    print("  git add %s index.json" % zip_name)
+    print("  git add %s index.json src/%s/" % (zip_name, name))
     print('  git commit -m "add %s %s"' % (name, ver))
     print("  git push  # 然后在 GitHub 上开 PR")
+    print("\n开 PR 后，审核者会直接在网页上看 src/%s/ 里的每一行代码。" % name)
     return 0
 
 
