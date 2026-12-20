@@ -84,6 +84,47 @@ def pack(pkg_dir, zip_path):
     return h.hexdigest()
 
 
+def self_check(pkg_dir, meta):
+    """提交前自检。拦的是真实踩过的坑，不是空泛的规范。
+
+    返回 (errors, warnings)：errors 会直接阻止打包，warnings 只提醒。
+    """
+    errors = []
+    warns = []
+    name = meta["name"]
+
+    entry = meta["entry"] or (name + ".impor")
+    entry_path = os.path.join(pkg_dir, entry)
+    if not os.path.isfile(entry_path):
+        errors.append("找不到入口文件 %s" % entry)
+        return errors, warns
+
+    with open(entry_path, "r", encoding="utf-8", errors="replace") as f:
+        src = f.read()
+
+    # fun 不是 Impor 的关键字；写成 fun 的包装得上但一 import 就报 E1008
+    for lineno, line in enumerate(src.splitlines(), 1):
+        if line.strip().startswith("fun "):
+            errors.append("%s 第 %d 行用了 `fun`，Impor 的函数定义是 `def`（没有花括号和冒号）"
+                          % (entry, lineno))
+
+    if "export" not in src:
+        warns.append("%s 里没有 export，别人 import 后可能拿不到任何函数" % entry)
+
+    if "{" in src and "}" in src:
+        warns.append("%s 里有花括号，Impor 用缩进分块，确认不是别的语言贴错了" % entry)
+
+    # 包名和目录里的文件名对不上（别人 import <name> 会找不到）
+    if not os.path.isfile(os.path.join(pkg_dir, name + ".impor")) and meta["entry"]:
+        warns.append("包目录里没有 %s.impor，安装时会把 %s 复制成 %s.impor"
+                     % (name, meta["entry"], name))
+
+    if not os.path.isfile(os.path.join(pkg_dir, "README.md")):
+        warns.append("没有 README.md，详情页会是空的")
+
+    return errors, warns
+
+
 def main():
     ap = argparse.ArgumentParser(description="把包目录打包成 ImPI 可接受的产物")
     ap.add_argument("pkg_dir", help="包目录（含 impor.toml）")
@@ -95,12 +136,14 @@ def main():
     meta = read_project(pkg_dir)
     name, ver = meta["name"], meta["version"]
 
-    # 冒烟检查：包里要有能 import 的入口
-    entry = meta["entry"] or (name + ".impor")
-    if not os.path.isfile(os.path.join(pkg_dir, entry)):
-        print("警告：找不到入口 %s，别人 import %s 会失败" % (entry, name))
-        print("      包里现有：%s" % ", ".join(sorted(
-            f for f in os.listdir(pkg_dir) if os.path.isfile(os.path.join(pkg_dir, f)))))
+    errors, warns = self_check(pkg_dir, meta)
+    for w in warns:
+        print("提醒: %s" % w)
+    if errors:
+        for e in errors:
+            print("错误: %s" % e)
+        print("\n自检没通过，先改掉再打包。")
+        return 2
 
     zip_name = "%s-%s.zip" % (name, ver)
     out = os.path.join(args.repo, zip_name) if args.repo else os.path.join(pkg_dir, "dist", zip_name)
@@ -130,7 +173,15 @@ def main():
     versions = packages.setdefault(name, {})
     if ver in versions and not args.force:
         raise SystemExit("index.json 里已经有 %s %s；换版本号，或加 --force" % (name, ver))
-    versions[ver] = {"url": zip_name, "sha256": sha}
+    # 只写 url/sha256 的话，索引里没有任何可读信息，列表页和搜索都生成不出来。
+    # description / entry 是给人看的，也是静态页渲染所需的全部内容。
+    versions[ver] = {
+        "url": zip_name,
+        "sha256": sha,
+        "description": meta.get("description", ""),
+        "entry": meta.get("entry") or (name + ".impor"),
+        "module": name,
+    }
     with open(idx_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(index, f, ensure_ascii=False, indent=2, sort_keys=True)
         f.write("\n")
