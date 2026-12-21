@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 我会用 git，直接提 PR
+    url: https://github.com/Everett131113/ImPI/blob/main/CONTRIBUTING.md
+    about: 比走 Issue 快一步，流程写在 CONTRIBUTING.md 里
+  - name: 只是想装包，不是投稿
+    url: https://everett131113.github.io/ImPI/
+    about: 看所有包和安装方法

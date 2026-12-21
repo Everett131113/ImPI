@@ -445,12 +445,18 @@ $("#q").addEventListener("input", e => {
 });
 
 (async function init(){
-  const shown = (location.host + location.pathname).replace(/index\.html$/, "").replace(/\/$/, "");
+  const shown = location.protocol === "file:"
+    ? "本地文件（离线预览）"
+    : (location.host + location.pathname).replace(/index\.html$/, "").replace(/\/$/, "");
   $("#srcHost").textContent = shown;
   try {
-    const r = await fetch("index.json?t=" + Date.now(), {cache: "no-cache"});
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    PKGS = norm(await r.json());
+    if (window.__IMPI_INLINE__){
+      PKGS = norm(window.__IMPI_INLINE__);
+    } else {
+      const r = await fetch("index.json?t=" + Date.now(), {cache: "no-cache"});
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      PKGS = norm(await r.json());
+    }
   } catch (err){
     $("#grid").innerHTML = '<div class="empty"><b>索引读不到</b>' + esc(String(err.message || err)) +
       "<br>如果你是本地双击打开，需要用本地服务器跑，或者直接看线上版本。</div>";

@@ -1,0 +1,84 @@
+name: 投稿一个包
+description: 不会 git 也能投——把打好的 zip 拖进来，我这边跑校验后给你开 PR
+title: "[投稿] "
+labels: ["投稿"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        不用会 git，也不用装 Impor。填完下面几栏、把 zip 拖进来就行。
+
+        我这边会跑一遍自动校验，结果贴在下面。通过后我会开一个 PR，你只需要看结果。
+
+        **三条硬要求**（缺一条就会被打回）：
+        1. 一句话说清这个包解决什么问题
+        2. 有一段别人能直接粘过去跑的示例
+        3. 说清你跑过什么、得到什么结果——「应该能跑」不算
+
+  - type: input
+    id: pkg_name
+    attributes:
+      label: 包名
+      description: 必须和 impor.toml 里 [project] name 完全一致，小写字母、数字、下划线
+      placeholder: my_lib
+    validations:
+      required: true
+
+  - type: input
+    id: pkg_version
+    attributes:
+      label: 版本号
+      description: 形如 1.0.0。已经发布过的版本号不能重复用，要改内容就升号
+      placeholder: 1.0.0
+    validations:
+      required: true
+
+  - type: textarea
+    id: pkg_desc
+    attributes:
+      label: 一句话说明
+      description: 它会显示在包列表页上，也是别人决定要不要装的全部依据
+      placeholder: 把两份文本对比出差异，输出 unified diff 和相似度
+    validations:
+      required: true
+
+  - type: textarea
+    id: pkg_usage
+    attributes:
+      label: 别人怎么用
+      description: 贴一段能直接跑起来的代码
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: pkg_verified
+    attributes:
+      label: 哪里验证过
+      description: 跑过什么输入、得出什么结果。有对照物（比如和 git diff 比）最好写上
+      placeholder: |
+        用 1000 行的文件测过，改 5 处，与 git diff 输出的 43 行逐字节一致。
+        边界试了空文件、只在一头有内容、ctx=0，都对。
+    validations:
+      required: true
+
+  - type: textarea
+    id: pkg_files
+    attributes:
+      label: 包文件
+      description: 把 包名-版本.zip 直接拖进这个框里。里面只要有源码、impor.toml、README.md
+      placeholder: 把 zip 拖到这里
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: pkg_confirm
+    attributes:
+      label: 确认
+      options:
+        - label: 我知道装上的包会在别人的机器上被执行，代码里没有藏东西
+          required: true
+        - label: zip 里没有 .exe/.obj/.pdb/.c 这类本机编译产物
+          required: true
+        - label: 这个包名和版本号我是第一次投
+          required: true
