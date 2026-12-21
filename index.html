@@ -14,8 +14,8 @@
     --line:#222736;
     --line2:#2d3348;
     --text:#e9ebf3;
-    --dim:#8a90a6;
-    --dim2:#5f6579;
+    --dim:#98a0b8;
+    --dim2:#6b7189;
     --accent:#7d6bff;
     --accent2:#3fa9ff;
     --ok:#3ddc97;
@@ -140,7 +140,7 @@
   .card .foot{display:flex;align-items:center;justify-content:space-between;margin-top:13px;padding-top:12px;border-top:1px solid var(--line);gap:10px}
   .cat{font-size:11.5px;color:var(--dim2);display:flex;align-items:center;gap:6px}
   .dot{width:5px;height:5px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent)}
-  .cmd{font-family:"JetBrains Mono",Consolas,monospace;font-size:11.5px;color:var(--dim2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cmd{font-family:"JetBrains Mono",Consolas,monospace;font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
   .empty{grid-column:1/-1;text-align:center;padding:70px 20px;color:var(--dim2)}
   .empty b{display:block;color:var(--dim);font-size:16px;margin-bottom:6px}
@@ -409,11 +409,13 @@ function openDrawer(name){
   $("#mask").classList.add("on");
   $("#drawer").classList.add("on");
   document.body.style.overflow = "hidden";
+  if (history.replaceState) history.replaceState(null, "", "#" + encodeURIComponent(p.name));
 }
 function closeDrawer(){
   $("#mask").classList.remove("on");
   $("#drawer").classList.remove("on");
   document.body.style.overflow = "";
+  if (history.replaceState) history.replaceState(null, "", location.pathname + location.search);
 }
 
 document.addEventListener("click", e => {
@@ -455,6 +457,8 @@ $("#q").addEventListener("input", e => {
   $("#nCats").textContent = new Set(PKGS.map(p => p.cat)).size;
   renderChips();
   renderGrid();
+  const h = decodeURIComponent(location.hash.replace(/^#/, ""));
+  if (h && PKGS.some(p => p.name === h)) openDrawer(h);
 })();
 </script>
 </body>
