@@ -170,7 +170,9 @@
   .sec{margin-top:26px}
   .sec h3{font-size:11.5px;text-transform:uppercase;letter-spacing:1.3px;color:var(--dim2);margin:0 0 9px;font-weight:650}
   .box{background:#0e1019;border:1px solid var(--line);border-radius:11px;padding:12px 14px;font-family:"JetBrains Mono",Consolas,monospace;font-size:13px;color:#cfd4e6;word-break:break-all;position:relative}
-  .box.small{font-size:12px;color:var(--dim)}
+  .box.small{font-size:11px;letter-spacing:-.1px;padding:10px 12px}
+  .box.small .row{gap:8px}
+  .box .copy{padding:5px 10px;font-size:11.5px}
   .row{display:flex;align-items:center;gap:10px;justify-content:space-between}
   .btns{display:flex;gap:9px;flex-wrap:wrap;margin-top:24px}
   .btn{
@@ -443,7 +445,8 @@ $("#q").addEventListener("input", e => {
 });
 
 (async function init(){
-  $("#srcHost").textContent = location.host + location.pathname.replace(/\/$/, "");
+  const shown = (location.host + location.pathname).replace(/index\.html$/, "").replace(/\/$/, "");
+  $("#srcHost").textContent = shown;
   try {
     const r = await fetch("index.json?t=" + Date.now(), {cache: "no-cache"});
     if (!r.ok) throw new Error("HTTP " + r.status);
