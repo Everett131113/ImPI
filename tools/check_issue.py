@@ -242,12 +242,6 @@ def check(issue):
                       ("表单版本与 impor.toml 一致", meta["version"] == f_ver)):
         lines.append("| %s | %s |" % (label, OK if ok else BAD))
 
-    errs2, warns2 = sub.self_check(pkg_root, meta)
-    lines.append("| 包自检 | %s |" % (OK + " 通过" if not errs2 else BAD + " %d 条" % len(errs2)))
-    errors.extend(errs2)
-    for w in warns2:
-        lines.append("| 提醒 | %s %s |" % (WARN, w))
-
     # 索引里已有这个版本就不能再投
     try:
         cur = json.loads(gh("/repos/%s/contents/index.json?ref=main" % REPO, raw=True).decode())
@@ -257,6 +251,25 @@ def check(issue):
         errors.append("`%s %s` 已经发布过了。改内容要升版本号，同一个版本号不能覆盖"
                       % (meta["name"], meta["version"]))
         lines.append("| 版本是否已存在 | %s 已存在 |" % BAD)
+
+    # 存量包豁免 description：早期 23 个包的 zip 里没写这个字段，索引里的说明是后补的。
+    # PyPI 也不回溯改历史包，所以这里只对新包强制。
+    has_index_desc = any((v.get("description") or "").strip()
+                         for v in (cur.get("packages", {}).get(meta["name"], {}) or {}).values()
+                         if isinstance(v, dict))
+    errs2, warns2 = sub.self_check(pkg_root, meta)
+    if has_index_desc:
+        kept = []
+        for e in errs2:
+            if "description" in e:
+                warns2 = list(warns2) + ["zip 里没写 description，沿用索引里已有的说明（存量包豁免）"]
+            else:
+                kept.append(e)
+        errs2 = kept
+    lines.append("| 包自检 | %s |" % (OK + " 通过" if not errs2 else BAD + " %d 条" % len(errs2)))
+    errors.extend(errs2)
+    for w in warns2:
+        lines.append("| 提醒 | %s %s |" % (WARN, w))
 
     return lines, meta, pkg_root, tmp, errors
 
