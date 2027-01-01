@@ -1,0 +1,63 @@
+name: 投稿自动发布
+
+# 贴个 Issue 上来就算发布——这是 ImPI 的 PyPI 形态：
+#   · 可信发布者（本人，或之前发过包的人）→ 校验通过直接写进 main，立刻能装
+#   · 第一次投稿的人 → 校验通过后开一个 PR，等一次人工确认
+# 没有服务器，写入用的是 Actions 自带的 GITHUB_TOKEN。
+
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Issue 编号
+        required: true
+      dry_run:
+        description: 只校验，不写仓库
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: publish-${{ github.event.issue.number || inputs.issue }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == '投稿'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 校验并发布
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NO: ${{ github.event.issue.number || inputs.issue }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -e
+          echo "Issue #$ISSUE_NO"
+          if [ "$DRY_RUN" = "true" ]; then
+            python tools/check_issue.py "$ISSUE_NO" --dry-run
+          else
+            python tools/check_issue.py "$ISSUE_NO"
+          fi
+
+      - name: 回帖失败说明
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NO: ${{ github.event.issue.number || inputs.issue }}
+        run: |
+          gh issue comment "$ISSUE_NO" --repo "$GITHUB_REPOSITORY" \
+            --body "自动发布这一步失败了（脚本异常，不是你的包有问题）。日志：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

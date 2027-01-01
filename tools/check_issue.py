@@ -264,7 +264,8 @@ def check(issue):
 # --------------------------------------------------------------------------
 # 推分支 / 开 PR / 回帖
 # --------------------------------------------------------------------------
-def push(meta, pkg_root, tmp):
+def push(meta, pkg_root, tmp, target="branch", author=""):
+    """target="branch" 开 PR 等合并；target="main" 直接写进主干（可信作者）。"""
     name, ver = meta["name"], meta["version"]
     zip_name = "%s-%s.zip" % (name, ver)
     out_zip = os.path.join(tmp, zip_name)
@@ -282,6 +283,7 @@ def push(meta, pkg_root, tmp):
         "description": meta.get("description", ""),
         "entry": meta.get("entry") or (name + ".impor"),
         "module": name,
+        "author": author,
     }
     index_bytes = (json.dumps(index, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
@@ -307,6 +309,11 @@ def push(meta, pkg_root, tmp):
     commit = gh("/repos/%s/git/commits" % REPO, "POST", {
         "message": "add %s %s（来自 Issue 投稿）" % (name, ver),
         "tree": tree["sha"], "parents": [head]})
+    if target == "main":
+        gh("/repos/%s/git/refs/heads/main" % REPO, "PATCH",
+           {"sha": commit["sha"], "force": False})
+        return "main", zip_name, sha, n_src
+    branch = "submit/%s-%s" % (name, ver)
     gh("/repos/%s/git/refs" % REPO, "POST",
        {"ref": "refs/heads/" + branch, "sha": commit["sha"]})
     return branch, zip_name, sha, n_src
@@ -339,12 +346,29 @@ def comment(issue_no, text):
     return gh("/repos/%s/issues/%d/comments" % (REPO, issue_no), "POST", {"body": text})
 
 
+def has_prior(login):
+    """这个人在索引里有没有已发布的包——有过的按可信发布者对待，直接发布。"""
+    if not login:
+        return False
+    try:
+        idx = json.loads(gh("/repos/%s/contents/index.json?ref=main" % REPO, raw=True).decode())
+    except Exception:
+        return False
+    for vers in (idx.get("packages") or {}).values():
+        for v in (vers or {}).values():
+            if isinstance(v, dict) and v.get("author") == login:
+                return True
+    return False
+
+
 # --------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser(description="把 Issue 投稿变成 PR")
     ap.add_argument("issue", type=int, help="Issue 编号")
     ap.add_argument("--dry-run", action="store_true", help="只校验，不开 PR、不写仓库")
     ap.add_argument("--no-comment", action="store_true", help="不回帖")
+    ap.add_argument("--publish", action="store_true",
+                    help="直接把包写进主干（Actions 自动发布用），不开 PR")
     args = ap.parse_args()
 
     issue = gh("/repos/%s/issues/%d" % (REPO, args.issue))
@@ -376,10 +400,32 @@ def main():
             shutil.rmtree(tmp, ignore_errors=True)
         return 0
 
-    branch, zip_name, sha, n_src = push(meta, pkg_root, tmp)
-    print("分支: %s" % branch)
+    login = issue["user"]["login"]
+    owner = REPO.split("/")[0]
+    trusted = args.publish or login == owner or has_prior(login)
+    branch, zip_name, sha, n_src = push(meta, pkg_root, tmp,
+                                        "main" if trusted else "branch", login)
+    print("目标: %s" % branch)
+    print("投稿人 %s %s" % (login, "已是可信发布者，直接发布" if trusted else "首次投稿，开 PR 等确认"))
     print("sha256: %s" % sha)
     print("源码镜像: %d 个文件" % n_src)
+
+    if trusted:
+        print("已发布到主干: %s %s" % (meta["name"], meta["version"]))
+        if not args.no_comment:
+            comment(args.issue, "\n".join([
+                "## 已发布：%s %s" % (meta["name"], meta["version"]),
+                "", *lines, "",
+                "现在任何人都能装：", "",
+                "```",
+                "impor install %s" % meta["name"],
+                "```", "",
+                "在线看：https://everett131113.github.io/ImPI/#%s" % meta["name"], "",
+                "有问题我会在 24 小时内下架这个版本。"]))
+            print("已在 Issue 回帖")
+        if tmp and os.path.isdir(tmp):
+            shutil.rmtree(tmp, ignore_errors=True)
+        return 0
 
     pr = open_pr(issue, meta, branch, zip_name, sha, n_src, lines)
     print("PR: %s" % pr["html_url"])
