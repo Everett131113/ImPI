@@ -5,6 +5,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ImPI — Impor 包仓库</title>
 <meta name="description" content="Impor 的包索引：一条命令装进全局库，任何目录都能 import。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ImPI">
+<meta property="og:title" content="ImPI · Impor 的包索引">
+<meta property="og:description" content="31 个包、7 个大引擎。impor install 一条命令装进全局库，之后任何目录都能 import。">
+<meta property="og:url" content="https://everett131113.github.io/ImPI/">
+<meta property="og:image" content="https://everett131113.github.io/ImPI/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="ImPI · Impor 的包索引">
+<meta name="twitter:description" content="31 个包、7 个大引擎。impor install 一条命令装进全局库。">
+<meta name="twitter:image" content="https://everett131113.github.io/ImPI/og.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b5fa5'/%3E%3Cpath d='M0 32 L32 0' stroke='%23fff' stroke-opacity='.13' stroke-width='9'/%3E%3Crect x='13.5' y='7' width='5' height='18' fill='%23fff'/%3E%3Crect x='10' y='7' width='12' height='3.2' rx='1' fill='%23fff'/%3E%3Crect x='10' y='21.8' width='12' height='3.2' rx='1' fill='%23fff'/%3E%3C/svg%3E">
 <style>
 :root{
@@ -620,6 +632,8 @@ function wrapText(g, text, x, y, maxW, lh, maxLines){
   }
   if (line) g.fillText(line, x, y);
 }
+const SITE_HOST = "everett131113.github.io/ImPI";
+
 const CARD_T = {
   dark: {bg:"#0d1117", edge:"#262d38", head:"#e6edf3", text:"#e6edf3", dim:"#a3adbb", faint:"#6e7681",
          pill:"#3d444d", code:"#161b22", codeEdge:"#2d3440", cmd:"#e6edf3", brand:"#2f81f7"},
@@ -651,7 +665,7 @@ function drawCard(p, theme){
   g.fillText("PACKAGE API", 84 + iw + 13, 50);
 
   g.font = "400 11px ui-monospace,Consolas,monospace";
-  g.fillText("impi.is-a.dev", W - 40 - g.measureText("impi.is-a.dev").width, 50);
+  g.fillText(SITE_HOST, W - 40 - g.measureText(SITE_HOST).width, 50);
 
   g.strokeStyle = t.edge; g.lineWidth = 1;
   g.beginPath(); g.moveTo(40, 84); g.lineTo(W - 40, 84); g.stroke();
