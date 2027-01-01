@@ -97,6 +97,27 @@ pre code{background:none; border:0; padding:0; font-size:12.5px; line-height:1.6
 .steps pre{margin:9px 0 6px; background:var(--bg2); border:1px solid var(--line2); border-radius:4px; padding:8px 9px; font-size:11.5px; overflow-x:auto}
 .steps p{font-size:12px; color:var(--ink3); margin:0; line-height:1.5}
 section.band{padding:26px 0 4px}
+.rel{list-style:none; margin:0; padding:0; border:1px solid var(--line); border-radius:6px; background:#fff; overflow:hidden; display:grid; grid-template-columns:1fr}
+@media(min-width:820px){.rel{grid-template-columns:1fr 1fr; grid-template-rows:repeat(4,auto); grid-auto-flow:column}}
+.rel li{display:flex; align-items:baseline; gap:8px; padding:9px 13px; border-bottom:1px solid var(--line2); cursor:pointer; overflow:hidden}
+@media(min-width:820px){.rel li:nth-child(-n+4){border-right:1px solid var(--line2)}}
+.rel li:hover{background:var(--blue-bg)}
+.rel .rn{font-weight:600; font-size:13px; color:var(--blue); flex:none}
+.rel .rv{font-size:11px; color:#fff; background:var(--blue2); border-radius:8px; padding:0 6px; flex:none}
+.rel .rd{flex:1; min-width:0; font-size:12px; color:var(--ink3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.rel .rt{font-size:11.5px; color:var(--ink3); flex:none}
+.share{border:1px solid var(--line); border-radius:6px; overflow:hidden; margin-bottom:9px}
+.share .top{background:var(--blue2); color:#fff; padding:7px 11px; font-size:12px; display:flex; align-items:center; gap:6px}
+.share .top svg{width:15px; height:15px}
+.share .bd{padding:11px; background:#fff}
+.share .nm{font-size:15px; font-weight:700; color:#1b1f24}
+.share .vs{font-size:11.5px; color:var(--ink3); margin:2px 0 7px}
+.share .ds{font-size:12px; color:var(--ink2); line-height:1.5; margin-bottom:8px}
+.share .cm{background:var(--bg2); border:1px solid var(--line2); border-radius:4px; padding:5px 7px; font-size:11.5px; font-family:ui-monospace,Consolas,monospace; overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
+.share .ft{font-size:10.5px; color:var(--ink3); margin-top:7px}
+.sbtns{display:flex; gap:7px; margin-bottom:14px}
+.sbtns .btn{flex:1; padding:6px 8px; font-size:12px}
+.cardprev{margin-bottom:12px}
 .hero-in{display:grid; grid-template-columns:1fr; gap:16px; align-items:center}
 @media(min-width:920px){.hero-in{grid-template-columns:minmax(0,1fr) 224px; gap:28px}}
 .hero-art{display:none}
@@ -287,6 +308,11 @@ dl.meta2 dd{margin:2px 0 0; color:var(--ink); word-break:break-all}
   <div class="catgrid" id="catgrid"></div>
 </section>
 
+<section class="wrap band" id="recent">
+  <h2 class="sec">最近更新<span class="hint">按包 zip 的首次提交时间，新的在上面</span></h2>
+  <ul class="rel" id="rel"></ul>
+</section>
+
 <main class="wrap two" id="browse">
   <div>
     <div class="card">
@@ -448,6 +474,7 @@ function norm(data){
       entry: m.entry || (name + ".impor"),
       sha: m.sha256 || "",
       url: m.url || "",
+      published: m.published || "",
       cat: CAT_OF[name] || "其他"
     });
   }
@@ -504,6 +531,137 @@ function paintExtras(){
   $("#biggrid").querySelectorAll(".bigcard").forEach(el => {
     el.onclick = () => { location.hash = el.dataset.n; };
   });
+  paintRecent();
+}
+
+function relTime(iso){
+  if (!iso) return "";
+  const t = Date.parse(iso);
+  if (!t) return "";
+  const m = (Date.now() - t) / 60000;
+  if (m < 1) return "刚刚";
+  if (m < 60) return Math.round(m) + " 分钟前";
+  if (m < 1440) return Math.round(m / 60) + " 小时前";
+  if (m < 43200) return Math.round(m / 1440) + " 天前";
+  return iso.slice(0, 10);
+}
+
+function paintRecent(){
+  const list = PKGS.filter(p => p.published)
+    .sort((a, b) => String(b.published).localeCompare(String(a.published)))
+    .slice(0, 8);
+  const el = $("#rel");
+  if (!el) return;
+  el.innerHTML = list.map(p =>
+    '<li data-n="' + esc(p.name) + '">' +
+      '<span class="rn">' + esc(p.name) + "</span>" +
+      '<span class="rv">' + esc(p.version) + "</span>" +
+      '<span class="rd">' + esc(p.desc) + "</span>" +
+      '<span class="rt">' + esc(relTime(p.published)) + "</span></li>"
+  ).join("");
+  el.querySelectorAll("li").forEach(li => {
+    li.onclick = () => { location.hash = li.dataset.n; };
+  });
+}
+
+// ---- 分享简介卡（画成 PNG） ----
+function rrPath(g, x, y, w, h, r){
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+function wrapText(g, text, x, y, maxW, lh, maxLines){
+  let line = "", n = 0;
+  for (const ch of String(text || "")){
+    const test = line + ch;
+    if (g.measureText(test).width > maxW){
+      g.fillText(line, x, y);
+      line = ch; y += lh; n++;
+      if (n >= maxLines) return;
+    } else {
+      line = test;
+    }
+  }
+  if (line) g.fillText(line, x, y);
+}
+function drawCard(p){
+  const W = 880, H = 440, S = 2;
+  const c = document.createElement("canvas");
+  c.width = W * S; c.height = H * S;
+  const g = c.getContext("2d");
+  g.scale(S, S);
+  g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
+  g.strokeStyle = "#d0d7de"; g.lineWidth = 1; g.strokeRect(0.5, 0.5, W - 1, H - 1);
+
+  g.fillStyle = "#0b5fa5"; g.fillRect(0, 0, W, 76);
+  g.fillStyle = "#fff"; rrPath(g, 32, 20, 36, 36, 8); g.fill();
+  g.fillStyle = "#0b5fa5";
+  g.fillRect(46, 28, 5, 20); g.fillRect(43, 28, 11, 4); g.fillRect(43, 44, 11, 4);
+
+  g.fillStyle = "#fff";
+  g.font = "600 22px -apple-system,Segoe UI,Arial";
+  g.fillText("ImPI", 82, 46);
+  g.font = "400 13px -apple-system,Segoe UI,Arial";
+  g.fillText("The Impor Package Index", 128, 46);
+
+  g.fillStyle = "#1b1f24";
+  g.font = "700 40px -apple-system,Segoe UI,Arial";
+  g.fillText(p.name, 32, 152);
+  const nw = g.measureText(p.name).width;
+
+  g.font = "600 15px -apple-system,Segoe UI,Arial";
+  const vw = g.measureText(p.version).width;
+  g.fillStyle = "#0b5fa5"; rrPath(g, 32 + nw + 14, 122, vw + 18, 26, 13); g.fill();
+  g.fillStyle = "#fff"; g.fillText(p.version, 32 + nw + 23, 140);
+
+  g.fillStyle = "#57606a";
+  g.font = "400 17px -apple-system,Segoe UI,Arial";
+  wrapText(g, p.desc, 32, 192, W - 64, 26, 3);
+
+  g.fillStyle = "#f6f8fa"; g.strokeStyle = "#d8dee4"; g.lineWidth = 1;
+  rrPath(g, 32, 268, W - 64, 54, 6); g.fill(); g.stroke();
+  g.fillStyle = "#24292f";
+  g.font = "400 19px ui-monospace,Consolas,monospace";
+  g.fillText("impor install " + p.name, 52, 303);
+
+  g.fillStyle = "#8b949e";
+  g.font = "400 13px -apple-system,Segoe UI,Arial";
+  g.fillText("everett131113.github.io/ImPI  ·  Impor 的包索引  ·  " + p.cat, 32, 400);
+  return c;
+}
+function introText(p){
+  return "**" + p.name + " " + p.version + "** —— " + p.desc + "\n\n" +
+    "impor install " + p.name + "\n" +
+    "https://everett131113.github.io/ImPI/#" + encodeURIComponent(p.name);
+}
+function renderCardPreview(p){
+  const slot = $("#pbody #cardPrev");
+  if (!slot) return null;
+  slot.innerHTML = "";
+  const c = drawCard(p);
+  c.style.width = "100%";
+  c.style.height = "auto";
+  c.style.display = "block";
+  slot.appendChild(c);
+  slot.hidden = false;
+  return c;
+}
+function downloadCard(p){
+  const c = drawCard(p);
+  c.toBlob(b => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(b);
+    a.download = "ImPI-" + p.name + "-" + p.version + ".png";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast("已存成图片");
+  }, "image/png");
 }
 
 function renderRows(){
@@ -550,6 +708,7 @@ function openProject(name){
       "<h2>源码</h2>" +
       '<p>仓库里的 <code>src/' + esc(p.name) + "/</code> 与 zip 里的文件逐字节一致，网页上能直接读，不用解压。</p>" +
       '<a class="btn ghost" href="' + srcUrl + '" target="_blank" rel="noopener">在 GitHub 看源码</a>' +
+      '<div class="cardprev" id="cardPrev" hidden></div>' +
     "</div><aside>" +
       "<h2>项目链接</h2>" +
       '<ul class="list">' +
@@ -564,6 +723,21 @@ function openProject(name){
         "<dt>入口</dt><dd>" + esc(p.entry) + "</dd>" +
         "<dt>sha256</dt><dd class=\"sha\">" + esc(p.sha || "—") + "</dd>" +
       "</dl>" +
+      "<h2>分享</h2>" +
+      '<div class="share">' +
+        '<div class="top"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#fff"/><rect x="13.5" y="7" width="5" height="18" fill="#0b5fa5"/><rect x="10" y="7" width="12" height="3.2" rx="1" fill="#0b5fa5"/><rect x="10" y="21.8" width="12" height="3.2" rx="1" fill="#0b5fa5"/></svg>ImPI</div>' +
+        '<div class="bd">' +
+          '<div class="nm">' + esc(p.name) + "</div>" +
+          '<div class="vs">' + esc(p.version) + " · " + esc(p.cat) + "</div>" +
+          '<div class="ds">' + esc(p.desc) + "</div>" +
+          '<div class="cm">impor install ' + esc(p.name) + "</div>" +
+          '<div class="ft">ImPI · Impor 的包索引</div>' +
+        "</div>" +
+      "</div>" +
+      '<div class="sbtns">' +
+        '<button class="btn ghost" id="copyIntro">复制介绍</button>' +
+        '<button class="btn ghost" id="saveCard">存成图片</button>' +
+      "</div>" +
     "</aside></div>";
 
   $("#pbody").querySelectorAll("[data-copy]").forEach(b => {
@@ -572,6 +746,10 @@ function openProject(name){
   $("#pbody").querySelectorAll('[data-x="close"]').forEach(a => {
     a.onclick = e => { e.preventDefault(); closeProject(); };
   });
+  const bi = $("#pbody #copyIntro");
+  if (bi) bi.onclick = () => copyText(introText(p));
+  const bs = $("#pbody #saveCard");
+  if (bs) bs.onclick = () => { renderCardPreview(p); downloadCard(p); };
   document.body.style.overflow = "hidden";
   $("#mask").classList.add("on");
   $("#proj").classList.add("on");
@@ -609,6 +787,20 @@ function route(){
   else if (!h) closeProject();
 }
 window.addEventListener("hashchange", route);
+
+// 直接看分享卡：打开 index.html?card=包名
+(function(){
+  const q = new URLSearchParams(location.search).get("card");
+  if (!q) return;
+  let tries = 0;
+  const go = () => {
+    const p = PKGS.find(x => x.name === q);
+    if (!p){ if (++tries < 40) setTimeout(go, 250); return; }
+    openProject(q);
+    renderCardPreview(p);
+  };
+  setTimeout(go, 300);
+})();
 
 function stamp(){
   const n = PKGS.length;
