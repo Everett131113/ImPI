@@ -1,5 +1,6 @@
 # ImPI index.txt -- 一行一个版本：包名|版本|sha256|文件名
 # impor 原生 CLI 读这个（impor install <包名>），index.json 供网页用。
+# 本文件由 tools/gen_index_txt.py 从 index.json 生成，请勿手改。
 calc|1.0.0|769f4be34d2f909887f49070b98a07e29ba070d0cd15fe2c7dc1815694f1a146|calc-1.0.0.zip
 cimpor|0.3.0|5822472e2c02ddd8befa4f29049fff1c3d03640046b80ff98793083a623147f2|cimpor-0.3.0.zip
 device_log_cleaner|1.0.0|aaa2c6f6f81a5f29dd6b21c5dea5394191de9410989575de56a2582a6756ddac|device_log_cleaner-1.0.0.zip
