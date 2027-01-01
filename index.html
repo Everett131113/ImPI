@@ -63,6 +63,40 @@ pre code{background:none; border:0; padding:0; font-size:12.5px; line-height:1.6
 .meta{margin:12px 0 0; color:var(--ink3); font-size:12.5px}
 .meta b{color:var(--ink2); font-weight:600}
 .meta code{font-size:11.5px}
+.stats{display:flex; flex-wrap:wrap; gap:0; margin-top:16px; border-top:1px solid var(--line); padding-top:14px}
+.stats > div{padding-right:26px; margin-right:26px; border-right:1px solid var(--line2)}
+.stats > div:last-child{border-right:0; padding-right:0; margin-right:0}
+.stats b{display:block; font-size:22px; line-height:1.1; color:#1b1f24; font-weight:700}
+.stats span{display:block; font-size:12px; color:var(--ink3); margin-top:3px}
+.sec{font-size:15px; font-weight:600; margin:0 0 12px; padding-left:11px; position:relative}
+.sec::before{content:""; position:absolute; left:0; top:3px; bottom:3px; width:3px; border-radius:2px; background:var(--blue2)}
+.sec .hint{font-weight:400; font-size:12.5px; color:var(--ink3); margin-left:8px}
+.catgrid{display:grid; grid-template-columns:repeat(1,1fr); gap:10px}
+@media(min-width:640px){.catgrid{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:1000px){.catgrid{grid-template-columns:repeat(4,1fr)}}
+.catcard{border:1px solid var(--line); border-radius:6px; background:#fff; padding:12px 13px; cursor:pointer; text-decoration:none; display:block; min-width:0; overflow:hidden}
+.catcard:hover{border-color:#8cc4e8; background:var(--blue-bg)}
+.catcard .t{font-weight:600; font-size:13.5px; color:var(--blue); display:flex; justify-content:space-between; gap:8px}
+.catcard .t em{font-style:normal; color:var(--ink3); font-weight:400; font-size:12px}
+.catcard .d{font-size:12px; color:var(--ink2); margin:5px 0 7px; line-height:1.45; min-height:34px}
+.catcard .s{font-size:11.5px; color:var(--ink3); font-family:ui-monospace,Consolas,monospace; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; max-width:100%}
+.biggrid{display:grid; grid-template-columns:repeat(1,1fr); gap:10px}
+@media(min-width:700px){.biggrid{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:1100px){.biggrid{grid-template-columns:repeat(4,1fr)}}
+.bigcard{border:1px solid var(--line); border-radius:6px; background:#fff; padding:13px 14px; display:flex; flex-direction:column; min-width:0}
+.bigcard .h{display:flex; align-items:baseline; gap:7px; margin-bottom:6px}
+.bigcard .h b{font-size:14px; color:var(--blue)}
+.bigcard .h i{font-style:normal; font-size:11.5px; color:#fff; background:var(--blue2); border-radius:9px; padding:1px 7px}
+.bigcard .d{font-size:12px; color:var(--ink2); line-height:1.5; flex:1; margin-bottom:10px}
+.bigcard .cmd{background:var(--bg2); border:1px solid var(--line2); border-radius:4px; padding:6px 8px; font-size:11.5px; font-family:ui-monospace,Consolas,monospace; color:#1b1f24; overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
+.steps{display:grid; grid-template-columns:1fr; gap:10px; list-style:none; padding:0; margin:0}
+@media(min-width:820px){.steps{grid-template-columns:repeat(3,1fr)}}
+.steps li{border:1px solid var(--line); border-radius:6px; background:#fff; padding:13px 14px}
+.steps .n{display:inline-block; width:20px; height:20px; border-radius:50%; background:var(--blue2); color:#fff; font-size:12px; font-weight:700; text-align:center; line-height:20px; margin-right:6px}
+.steps b.t{font-size:13.5px}
+.steps pre{margin:9px 0 6px; background:var(--bg2); border:1px solid var(--line2); border-radius:4px; padding:8px 9px; font-size:11.5px; overflow-x:auto}
+.steps p{font-size:12px; color:var(--ink3); margin:0; line-height:1.5}
+section.band{padding:26px 0 4px}
 .hero-in{display:grid; grid-template-columns:1fr; gap:16px; align-items:center}
 @media(min-width:920px){.hero-in{grid-template-columns:minmax(0,1fr) 224px; gap:28px}}
 .hero-art{display:none}
@@ -213,8 +247,13 @@ dl.meta2 dd{margin:2px 0 0; color:var(--ink); word-break:break-all}
         <input id="q2" type="search" placeholder="搜索项目名，或者它解决什么问题" autocomplete="off" aria-label="搜索项目">
         <button id="go">搜索</button>
       </div>
-      <p class="meta">
-        <b id="nP">—</b> 个项目 · <b id="nR">—</b> 个版本 · <span id="nC">7</span> 个分类 ·
+      <div class="stats">
+        <div><b id="sP">—</b><span>个项目</span></div>
+        <div><b id="sR">—</b><span>个版本</span></div>
+        <div><b id="sC">—</b><span>个分类</span></div>
+        <div><b id="sB">—</b><span>个大引擎</span></div>
+      </div>
+      <p class="meta" style="display:none"><b id="nP">—</b> 个项目 · <b id="nR">—</b> 个版本 · <span id="nC">7</span> 个分类 ·
         源 <code id="srcHost">…</code>
       </p>
     </div>
@@ -241,6 +280,11 @@ dl.meta2 dd{margin:2px 0 0; color:var(--ink); word-break:break-all}
       </svg>
     </div>
   </div>
+</section>
+
+<section class="wrap band" id="cats">
+  <h2 class="sec">浏览分类<span class="hint">点一块看里面有什么</span></h2>
+  <div class="catgrid" id="catgrid"></div>
 </section>
 
 <main class="wrap two" id="browse">
@@ -292,6 +336,27 @@ impor installed</code></pre>
   </aside>
 </main>
 
+<section class="wrap band" id="biglibs">
+  <h2 class="sec">七个大引擎<span class="hint">跟语言本体同级的一级库，一条命令就带走</span></h2>
+  <div class="biggrid" id="biggrid"></div>
+</section>
+
+<section class="wrap band" id="how">
+  <h2 class="sec">三步用起来</h2>
+  <ol class="steps">
+    <li><span class="n">1</span><b class="t">装</b>
+      <pre><code>impor install impordb</code></pre>
+      <p>读 ImPI 的索引、核对 sha256，解到全局库。</p></li>
+    <li><span class="n">2</span><b class="t">写</b>
+      <pre><code>import impordb</code></pre>
+      <p>任何目录新建 <code>.impor</code> 文件就能 import，不用改路径。</p></li>
+    <li><span class="n">3</span><b class="t">跑</b>
+      <pre><code>impor run demo.impor</code></pre>
+      <p>编译成独立 exe 跑，离线也不影响已经装好的包。</p></li>
+  </ol>
+</section>
+
+
 <footer>
   <div class="wrap">
     <span class="foot-brand">
@@ -317,6 +382,7 @@ impor installed</code></pre>
 "use strict";
 
 const CATS = {
+  "大引擎": ["cimpor","igame","impe","impordb","imporml","impornet","imporos"],
   "服务器与后端": ["impor_httpd","impor_httpbin","impor_binhttp","impor_registry","impor_supervise"],
   "页面与交互": ["impor_browser_dom","impor_wasm_dom","impor_frontend","impor_todo","impor_ui"],
   "构建与工具": ["impor_ssg","impor_studio","impor_action","impor_bench"],
@@ -324,6 +390,16 @@ const CATS = {
   "工业现场": ["modbus_poll"],
   "日常与游戏": ["impor_focus","game_2048","guess","snake"],
   "拿来当库用": ["calc","textdiff"]
+};
+const CAT_DESC = {
+  "大引擎": "跟语言本体同级的一级库，自带 impor.toml",
+  "服务器与后端": "HTTP 服务、包注册表、进程守护",
+  "页面与交互": "DOM 操作、前端组件、WASM",
+  "构建与工具": "静态站生成、打包、CI 检查",
+  "数据与报表": "SQLite 报表、日志清洗、检查单",
+  "工业现场": "PLC / Modbus 采集",
+  "日常与游戏": "小工具与终端游戏",
+  "拿来当库用": "最小可 import 的库范例"
 };
 const CAT_OF = {};
 for (const [c, list] of Object.entries(CATS)) list.forEach(n => CAT_OF[n] = c);
@@ -389,6 +465,44 @@ function renderChips(){
   }).join("");
   $("#chips").querySelectorAll(".chip").forEach(el => {
     el.onclick = () => { curCat = el.dataset.c; renderChips(); renderRows(); };
+  });
+  paintExtras();
+}
+
+function paintExtras(){
+  const nVer = PKGS.reduce((a, p) => a + p.nVer, 0);
+  const usedCats = Object.keys(CATS).filter(c => PKGS.some(p => p.cat === c));
+  const bigs = PKGS.filter(p => p.cat === "大引擎");
+  $("#sP").textContent = PKGS.length;
+  $("#sR").textContent = nVer;
+  $("#sC").textContent = usedCats.length;
+  $("#sB").textContent = bigs.length;
+
+  const cg = $("#catgrid");
+  cg.innerHTML = usedCats.map(c => {
+    const list = PKGS.filter(p => p.cat === c);
+    return '<a class="catcard" href="#" data-c="' + esc(c) + '">' +
+      '<div class="t"><span>' + esc(c) + "</span><em>" + list.length + " 个</em></div>" +
+      '<div class="d">' + esc(CAT_DESC[c] || "") + "</div>" +
+      '<div class="s">' + list.slice(0, 3).map(p => p.name).join(" · ") + "</div></a>";
+  }).join("");
+  cg.querySelectorAll(".catcard").forEach(el => {
+    el.onclick = ev => {
+      ev.preventDefault();
+      curCat = el.dataset.c; curQ = "";
+      renderChips(); renderRows();
+      $("#browse").scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+  });
+
+  $("#biggrid").innerHTML = bigs.map(p =>
+    '<div class="bigcard" data-n="' + esc(p.name) + '">' +
+      '<div class="h"><b>' + esc(p.name) + "</b><i>" + esc(p.version) + "</i></div>" +
+      '<div class="d">' + esc(p.desc) + "</div>" +
+      '<div class="cmd">impor install ' + esc(p.name) + "</div></div>"
+  ).join("");
+  $("#biggrid").querySelectorAll(".bigcard").forEach(el => {
+    el.onclick = () => { location.hash = el.dataset.n; };
   });
 }
 
