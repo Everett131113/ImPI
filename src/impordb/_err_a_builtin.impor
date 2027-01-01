@@ -1,0 +1,24 @@
+// _err_a_builtin.impor —— 内建 filewrite 在「写不进去」时是否可被 try/catch 接住
+//
+// 背景：ImporDB.impor 的 flush() 里写了
+//     try
+//         filewrite(tmp, body)
+//     catch errS
+//         staged = false
+// 这段的本意是「写盘失败就退回 direct 模式」。如果 filewrite 失败走的是
+// rt_abort（直接 exit(1)），这个 catch 在原生链上永远不会执行 —— 那 ImporDB
+// 的「失败可回滚」就是一句空话。本探针用一个必然写不进去的路径验证它。
+//
+// 跑法（在 ImporDB 目录下）：
+//   "About_Impor\Impor 5.18.0\impor\imporc.exe" run ImporDB\_err_a_builtin.impor
+
+var caught = false
+try
+    filewrite("Z:/no_such_dir_9z/x.txt", "hi")
+catch err
+    caught = true
+
+if caught
+    print("CAUGHT  内建失败被 catch 接住了")
+else
+    print("MISSED  内建失败没进 catch")

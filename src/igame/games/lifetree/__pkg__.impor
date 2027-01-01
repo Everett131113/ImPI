@@ -1,0 +1,5 @@
+// 英文包入口："lifetree" -> 点亮生命树
+// 用法：import lifetree    或    use(lifetree)
+import launcher as lch
+
+lch.play_game("lifetree")

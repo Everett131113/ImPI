@@ -1,0 +1,223 @@
+# selfcheck_impe.impor —— ImPE x64 自测（M0 + M1 + M2 + IR 层）
+#
+# 跑法（先进入 ImPE 目录，原因同 demo）：
+#   ..\About_Impor\Impor 5.18.0\impor.bat run selfcheck_impe.impor
+# 退出码 = 失败项数（0 为全通过，共 60 项）。
+#
+# 只测可判定的事实：PE 头字段的具体字节、节名、入口 RVA、文件长度、
+# 某条指令发射出来的字节，以及"产物真的能跑并打出预期结果"。
+# 不测时间、不测路径绝对值。
+#
+# 两个踩过的坑（从 CImpor 那边学来的）：
+#   1. 辅助函数不能叫 check —— 它是 C 后端的内建名，同名自定义函数会被
+#      解析成内建，报 E1006。
+#   2. 注释和字符串里别写"模块名加一个点"的样子，那会被当成真实属性访问。
+#      所以这里一律用中文描述，函数调用照常写模块前缀。
+#
+# 程序本体不在这里重复写：M1/M2 那台"一个 exe 跑八件事"的机器在
+# samples_impe.impor 里，IR 那三段 asm 块在 samples_asm.impor 里，
+# demo 和自测吃同一份，改一处不会两边走样。
+
+import impe
+import impe_asm
+import samples_impe
+import samples_asm
+
+var okn = 0
+var TOTAL = 60
+
+
+def chk(name, ok)
+    if ok
+        print("PASS  " + name)
+        return 1
+    print("FAIL  " + name)
+    return 0
+
+
+def readout(path) -> str
+    var s = ""
+    if fileexists(path)
+        set s = fileread(path)
+    return s
+
+
+def in_list(items, want) -> int
+    var i = 0
+    var hit = 0
+    while i < len(items)
+        if items[i] == want
+            set hit = 1
+        set i = i + 1
+    return hit
+
+
+# ============ A. 结构：造一个最小的打印程序 ============
+impe.reset()
+impe.op_begin()
+impe.op_print_str("ImPE x64")
+impe.op_print_str("selfcheck")
+impe.op_print_int(2027)
+
+var neg = 0 - 13
+impe.op_print_int(neg)
+
+impe.op_exit(0)
+impe.op_end()
+
+var img = impe.build()
+var n = len(img)
+
+set okn = okn + chk("build 返回非空", n > 0)
+set okn = okn + chk("DOS 头是 MZ", img[0] == 77 and img[1] == 90)
+set okn = okn + chk("e_lfanew = 64", img[60] == 64 and img[61] == 0)
+set okn = okn + chk("PE 签名", img[64] == 80 and img[65] == 69 and img[66] == 0 and img[67] == 0)
+set okn = okn + chk("Machine = 0x8664（x64）", img[68] == 100 and img[69] == 134)
+set okn = okn + chk("节数 = 1", img[70] == 1 and img[71] == 0)
+set okn = okn + chk("可选头 magic = 0x20B（PE32+）", img[88] == 11 and img[89] == 2)
+set okn = okn + chk("入口 RVA = 4096", img[104] == 0 and img[105] == 16)
+set okn = okn + chk("文件长度 = 512 + 8192", n == 8704)
+set okn = okn + chk("节名是 .text", img[328] == 46 and img[329] == 116 and img[330] == 101 and img[331] == 120 and img[332] == 116)
+# 可选头从 88 起，PE32+ 的数据目录从可选头 +112 起；导入表是第 1 项，
+# 所以 RVA 落在 88 + 112 + 8 = 208。11264 = 0x2C00，小端就是 0,44,0,0。
+set okn = okn + chk("导入表 RVA = 11264", img[208] == 0 and img[209] == 44)
+
+# ============ B. 字节层 ============
+set okn = okn + chk("by(-1) = 255（截断取模要修）", impe.by(0 - 1) == 255)
+var w = impe.put32([], 4096)
+set okn = okn + chk("put32 小端四字节", len(w) == 4 and w[0] == 0 and w[1] == 16 and w[2] == 0 and w[3] == 0)
+set okn = okn + chk("chcode('A') = 65", impe.chcode("A") == 65)
+var o1 = impe.addstr("dup-probe")
+var o2 = impe.addstr("dup-probe")
+set okn = okn + chk("同一串登记两次拿到同一偏移", o1 == o2)
+
+# ============ C. M0 产物真的能跑 ============
+var n2 = impe.write_exe("_impe_probe.exe")
+set okn = okn + chk("write_exe 写出 8704 字节", n2 == 8704)
+
+var rc = system("_impe_probe.exe > _impe_probe_out.txt 2>&1")
+var had = 0
+if fileexists("_impe_probe_out.txt")
+    set had = 1
+set okn = okn + chk("产物退出码 = 0 且留下输出", rc == 0 and had == 1)
+
+var out = readout("_impe_probe_out.txt")
+set okn = okn + chk("输出含 ImPE x64", strfind(out, "ImPE x64") >= 0)
+set okn = okn + chk("输出含正数 2027", strfind(out, "2027") >= 0)
+set okn = okn + chk("输出含负数 -13", strfind(out, "-13") >= 0)
+
+# ============ D. M1：栈帧、算术、分支、函数 ============
+set okn = okn + chk("frame_size(0) = 128", impe.frame_size(0) == 128)
+set okn = okn + chk("frame_size(1) = 144（对齐到 16）", impe.frame_size(1) == 144)
+set okn = okn + chk("slot_disp(0) = -8", impe.slot_disp(0) == 0 - 8)
+
+impe.reset()
+var cl0 = impe.code_len()
+impe.op_int(1234)
+var cl1 = impe.code_len()
+set okn = okn + chk("op_int 发射 10 字节（48 B8 + imm64）", cl1 - cl0 == 10)
+
+# ============ E. M2：地板除、地板取模、字符串变量 ============
+set okn = okn + chk("version = 0.4.0", impe.version() == "0.4.0")
+set okn = okn + chk("features 列出 floor_div", in_list(impe.features(), "floor_div") == 1)
+set okn = okn + chk("unsupported 不再列 mod", in_list(impe.unsupported(), "mod") == 0)
+set okn = okn + chk("features 列出 asm_ir(impe_asm)", in_list(impe.features(), "asm_ir(impe_asm)") == 1)
+set okn = okn + chk("unsupported 列出 asm_mem_imm", in_list(impe.unsupported(), "asm_mem_imm") == 1)
+
+# 回归护栏：gen_floor_fix 的 test rdx,rdx 必须是 48 85 D2。
+# 这里曾经写成十进制 85（0x55 = push rbp），产物一跑就 0xC0000005。
+impe.reset()
+impe.op_begin_n(1)
+impe.op_int(4)
+var cl_a = impe.code_len()
+impe.op_div_int(5)
+var cl_b = impe.code_len()
+var small = impe.build()
+var base = 512 + cl_a
+set okn = okn + chk("op_div_int 发射 39 字节", cl_b - cl_a == 39)
+set okn = okn + chk("除法修正段是 48 85 D2（test rdx,rdx）", small[base + 12] == 72 and small[base + 13] == 133 and small[base + 14] == 210)
+
+# str_eq 是本库第一条带运行时循环的生成代码，长度固定 80 字节，变一点就是错。
+impe.reset()
+impe.op_begin_n(4)
+var ce_a = impe.code_len()
+impe.op_str_eq(0, 1, 2, 3)
+var ce_b = impe.code_len()
+set okn = okn + chk("op_str_eq 发射 80 字节", ce_b - ce_a == 80)
+
+# --- 一个 exe 跑八件事，程序本体来自 samples_impe ---
+var ncode = samples_impe.build_all()
+set okn = okn + chk("M2 机器码已过 1000 字节", ncode > 1000)
+
+var badlink = impe.fn_count()
+set okn = okn + chk("登记了 2 个函数", badlink == 2)
+
+var nm = impe.write_exe("_impe_math.exe")
+set okn = okn + chk("M2 程序写出 8704 字节", nm == 8704)
+
+var rcm = system("_impe_math.exe > _impe_math_out.txt 2>&1")
+set okn = okn + chk("M2 产物退出码 = 0", rcm == 0)
+
+var mout = readout("_impe_math_out.txt")
+set okn = okn + chk("循环累加 1..100 = 5050", strfind(mout, "5050") >= 0)
+set okn = okn + chk("迭代阶乘 fact(10) = 3628800", strfind(mout, "3628800") >= 0)
+set okn = okn + chk("递归斐波那契 fib(10) = 55", strfind(mout, "55") >= 0)
+set okn = okn + chk("地板除 (-700)/30 = -24", strfind(mout, "-24") >= 0)
+set okn = okn + chk("地板取模 (-700)%30 = 20", strfind(mout, "20") >= 0)
+set okn = okn + chk("地板取模 701%(-30) = -19", strfind(mout, "-19") >= 0)
+set okn = okn + chk("输出总长 55 字节（十一行齐全、无多余）", len(mout) == 55)
+set okn = okn + chk("字符串变量打出 ImPE M2", strfind(mout, "ImPE M2") >= 0)
+set okn = okn + chk("相等比较为真（1 + 4320 = 4321）", strfind(mout, "4321") >= 0)
+set okn = okn + chk("相等比较为假（0 + 4320 = 4320）", strfind(mout, "4320") >= 0)
+
+# ============ F. IR 层（0.4.0）：asm 行 → 机器码 ============
+# 回归护栏 1：asm 块的序言字节。槽基址那条是 mov r10,rsp，
+# 编码必须是以 r10 为目的地的 49 89 E2；这一轮先写成 49 89 E0（= mov r8,rsp，
+# r10 一直是垃圾，一碰槽就 0xC0000005），又改成 4C 89 D4（方向反了，= mov rsp,r10，
+# 直接把栈指针写坏），两次都是一跑就崩，所以这里把三字节钉死。
+impe.reset()
+impe_asm.asm_block(2, ["mov rax, 7"])
+var iimg = impe.build()
+set okn = okn + chk("asm 块序言：push rbp / mov rbp,rsp / sub rsp,144", iimg[512] == 85 and iimg[513] == 72 and iimg[514] == 137 and iimg[515] == 229 and iimg[516] == 72 and iimg[517] == 129 and iimg[518] == 236 and iimg[519] == 144)
+set okn = okn + chk("槽基址是 49 89 E2（mov r10,rsp）", iimg[523] == 73 and iimg[524] == 137 and iimg[525] == 226)
+
+# 回归护栏 2：IR 里根本没有 mem,imm 这个形态（学 imporc 的口径），必须报错而不是瞎排。
+impe.reset()
+var badn = impe_asm.asm_block(2, ["mov box, 5"])
+var badlist = impe_asm.asm_errors()
+set okn = okn + chk("mem,imm 形态被 IR 拒绝", badn == 1)
+set okn = okn + chk("拒绝时给出错误说明", len(badlist) == 1 and len(badlist[0]) > 0)
+
+# 三段真 asm 块：程序本体来自 samples_asm
+var nirc = samples_asm.build_all()
+set okn = okn + chk("IR 三段块全解析，0 条错", samples_asm.bad_count() == 0)
+set okn = okn + chk("IR 机器码已过 700 字节", nirc > 700)
+
+var ni = impe.write_exe("_impe_ir.exe")
+set okn = okn + chk("IR 程序写出 8704 字节", ni == 8704)
+
+var rci = system("_impe_ir.exe > _impe_ir_out.txt 2>&1")
+set okn = okn + chk("IR 产物退出码 = 0", rci == 0)
+
+var iout = readout("_impe_ir_out.txt")
+set okn = okn + chk("IR 槽 + 后向跳：累加 1..100 = 5050", strfind(iout, "5050") >= 0)
+set okn = okn + chk("IR imul 循环：10! = 3628800", strfind(iout, "3628800") >= 0)
+set okn = okn + chk("IR 位运算 + [reg] 读回：17*23 + 36 = 427", strfind(iout, "427") >= 0)
+set okn = okn + chk("IR 输出总长 70 字节（六行齐全）", len(iout) == 70)
+
+# 回归护栏 3：栈对齐。loader 给入口的 rsp 是 8 (mod 16)，Win64 要求进 call 时是 0，
+# 差这 8 字节时 exit 里的 call [ExitProcess] 会在错位上崩（这一轮真踩过：
+# 没写 op_begin 的 asm 演示程序输出全对、退出码 0xC0000005）。0.4.0 改成每个
+# call 点自己按 PAR 补 8，所以"忘写序言"也照样跑。
+impe.reset()
+impe.op_print_int(7)
+impe.op_exit(0)
+impe.write_exe("_impe_bare.exe")
+var rcb = system("_impe_bare.exe > _impe_bare_out.txt 2>&1")
+set okn = okn + chk("没写序言的程序也退出 0（call 前自动补 8）", rcb == 0)
+var bour = readout("_impe_bare_out.txt")
+set okn = okn + chk("没写序言的程序照样打出 7", strfind(bour, "7") >= 0)
+
+print("")
+print("通过 " + str(okn) + " / " + str(TOTAL) + "    失败 " + str(TOTAL - okn))
+exit(TOTAL - okn)

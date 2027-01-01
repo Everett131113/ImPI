@@ -1,0 +1,31 @@
+// 探针：ffi 缓冲区的可读边界到底按什么算
+var g_buf = 0
+
+def probe(name, off) {
+    try {
+        var v = ffi_read_i64(g_buf, off)
+        print("  OK    " + name + " → " + to_str(v))
+    } catch e {
+        print("  越界  " + name + " → " + to_str(e.msg))
+    }
+}
+
+def main() {
+    set g_buf = ffi_alloc(9)
+    probe("alloc(9) read(0)", 0)
+    probe("alloc(9) read(1)", 1)
+    probe("alloc(9) read(2)", 2)
+
+    set g_buf = ffi_alloc(16)
+    probe("alloc(16) read(0)", 0)
+    probe("alloc(16) read(8)", 8)
+    probe("alloc(16) read(9)", 9)
+
+    set g_buf = ffi_alloc(24)
+    ffi_write_i64(g_buf, 0, 0)
+    probe("alloc(24) 写8后 read(16)", 16)
+    probe("alloc(24) read(17)", 17)
+    return 0
+}
+
+main()

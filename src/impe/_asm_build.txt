@@ -1,0 +1,4 @@
+demo_asm.impor : 已生成  demo_asm__run.exe
+机器码 881 字节，错 0 条
+生成 demo_asm.exe：8704 字节
+运行退出码 0，输出见 _asm_out.txt

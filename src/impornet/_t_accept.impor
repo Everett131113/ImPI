@@ -1,0 +1,48 @@
+// _t_accept.impor —— 量 accept_key（sha1+base64）与 FFI 字节读写的单位耗时
+import ws
+
+def main() {
+    var key = "dGhlIHNhbXBsZSBub25jZQ=="
+    var t0 = clock()
+    var i = 0
+    while i < 100 {
+        var s = ws.accept_key(key)
+        set i = i + 1
+    }
+    var dt = (clock() - t0) * 1000
+    print("  accept_key ×100 = " + to_str(round(dt)) + " ms，单次 " + to_str(round(dt * 10) / 1000) + " ms")
+    print("  结果 = " + ws.accept_key(key))
+
+    var b = ffi_alloc(8192)
+    var t1 = clock()
+    var k = 0
+    while k < 2000 {
+        ffi_write_i64(b, k % 256, k)
+        set k = k + 1
+    }
+    var dt2 = (clock() - t1) * 1000
+    print("  ffi_write_i64 ×2000 = " + to_str(round(dt2)) + " ms，单次 " + to_str(round(dt2 / 2) / 1000) + " ms")
+
+    var t2 = clock()
+    var q = 0
+    var acc = 0
+    while q < 2000 {
+        set acc = acc + ffi_read_i64(b, q) % 256
+        set q = q + 1
+    }
+    var dt3 = (clock() - t2) * 1000
+    print("  ffi_read_i64 ×2000 = " + to_str(round(dt3)) + " ms，单次 " + to_str(round(dt3 / 2) / 1000) + " ms")
+
+    var t3 = clock()
+    var arr = []
+    var z = 0
+    while z < 2000 {
+        set arr = arrappend(arr, z % 256)
+        set z = z + 1
+    }
+    print("  arrappend ×2000 = " + to_str(round((clock() - t3) * 1000)) + " ms")
+    ffi_free(b)
+    return 0
+}
+
+main()

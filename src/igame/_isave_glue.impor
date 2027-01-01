@@ -1,0 +1,28 @@
+// ============================================================
+// Igame 内部垫片 · _isave_glue（isave 专用，绕开 C 后端的两个同名劫持）
+// ------------------------------------------------------------
+// 为什么需要这个模块（Impor 5.18.0 C 后端实测，解释器 5.17.4 无此问题）：
+//
+//   1. 取键：isave 必须继续导出名为 keys 的函数（历史 API）。
+//      一旦同模块里有 keys，本文件内所有 d.keys() 都被解析成
+//      imx_isave_keys，把字典当表传进去 → E1006「字典无此方法」。
+//      → 取键统一走 dk(d)。
+//
+//   2. 跨模块同名成员：isave 自己也有 reload()，于是 idb.reload(t)
+//      被解析成 imx_isave_reload → E1006「模块没有属性 imx_isave_reload」。
+//      → 走 db_reload(t) 转发。
+//
+// 这个模块里没有 keys，也没有 reload，所以两个调用都老老实实落到
+// 内建方法 / ImporDB 的导出上。
+// ============================================================
+
+import ImporDB as idb
+
+def dk(d)
+    return d.keys()
+
+def db_reload(t)
+    return idb.reload(t)
+
+export dk
+export db_reload

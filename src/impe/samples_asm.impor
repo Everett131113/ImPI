@@ -1,0 +1,70 @@
+# samples_asm.impor —— IR 层（0.4.0）的样例程序：三段 asm 块
+#
+# 只做三件"asm 层能做到、而 M0–M2 那套发射器做不到"的事：
+#   1. 槽 + 后向条件跳：1..100 累加 → 5050
+#   2. imul + 循环：10! → 3628800
+#   3. 位运算 + [reg] 直接寻址：17*23 + (36 & 255) → 427
+#
+# demo_asm 和自测吃同一份，改一处不会两边走样（跟 samples_impe 一个用法）。
+#
+# 三条硬规矩（IR 本身的口径，不是 ImPE 加的）：
+#   · 写槽只能 "mov 槽, reg"：IR 里没有 mem,imm 这个形态，先 mov rax,N 再落槽。
+#   · 槽名在整个块内唯一认一个槽位，同名永远同槽（imporc 那边有个首槽 bug，故意不学）。
+#   · 块里能动的寄存器：除 r10（槽基址）和 rsp 之外随便动，反正只保证 rax 有用。
+
+import impe
+import impe_asm
+
+var ASM_BAD = []
+
+
+def build_all() -> int
+    set ASM_BAD = []
+    impe.reset()
+
+    # ---- 1. 槽 + 后向条件跳 ----
+    impe.op_print_str("ir loop sum 1..100")
+    var b1 = ["mov rax, 0", "mov sum, rax", "mov rax, 1", "mov i, rax", "L1:", "mov rax, sum", "add rax, i", "mov sum, rax", "mov rax, i", "inc rax", "mov i, rax", "cmp rax, 101", "jl L1", "mov rax, sum"]
+    impe_asm.asm_block(2, b1)
+    set ASM_BAD = ASM_BAD + impe_asm.asm_errors()
+    impe.op_print_rax()
+
+    # ---- 2. imul + 循环 ----
+    impe.op_print_str("ir loop fact 10")
+    var b2 = ["mov rax, 1", "mov f, rax", "mov rax, 1", "mov k, rax", "L2:", "mov rax, f", "imul rax, k", "mov f, rax", "mov rax, k", "inc rax", "mov k, rax", "cmp rax, 11", "jl L2", "mov rax, f"]
+    impe_asm.asm_block(2, b2)
+    set ASM_BAD = ASM_BAD + impe_asm.asm_errors()
+    impe.op_print_rax()
+
+    # ---- 3. 位运算 + [reg] 读回 ----
+    impe.op_print_str("ir bits and [reg]")
+    var b3 = ["mov rax, 17", "imul rax, 23", "mov rbx, 36", "and rbx, 255", "add rax, rbx", "mov box, rax", "mov rbx, rsp", "mov [rbx], rax", "mov rax, [rbx]"]
+    impe_asm.asm_block(2, b3)
+    set ASM_BAD = ASM_BAD + impe_asm.asm_errors()
+    impe.op_print_rax()
+
+    impe.op_exit(0)
+    impe.fn_link()
+    return impe.code_len()
+
+
+export build_all
+
+
+def bad_count() -> int
+    return len(ASM_BAD)
+
+
+export bad_count
+
+
+def bad_text() -> str
+    var s = ""
+    var i = 0
+    while i < len(ASM_BAD)
+        set s = s + ASM_BAD[i] + " / "
+        set i = i + 1
+    return s
+
+
+export bad_text

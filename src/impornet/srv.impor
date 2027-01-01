@@ -1,0 +1,133 @@
+// ImporNet/src/srv.impor —— 统一服务端
+//
+// 底层是 std.httpd（纯 Impor 的 HTTP/1.1：路由、中间件、会话、cookie、
+// multipart、chunked 响应、静态文件、keep-alive、工作线程池）。
+// 本层不重写协议，只提供「建 app → 注册路由 → 挂中间件 → 起服务」的门面，
+// 并保证后端 DLL 已被自举（否则 std.socket 不可用，serve 直接返回 0）。
+
+import std.httpd as web
+import std.json as json
+import backend
+
+// 建一个应用。返回的字典同时是 router 的持有者，后续 get/post/mw_add 都在它上面改。
+export def app() {
+    backend.ensure()
+    return {"router": web.router(), "routes": 0, "middlewares": 0}
+}
+
+export def get(a, path, fn) {
+    web.route(a["router"], "GET", path, fn)
+    set a["routes"] = a["routes"] + 1
+    return a
+}
+
+export def post(a, path, fn) {
+    web.route(a["router"], "POST", path, fn)
+    set a["routes"] = a["routes"] + 1
+    return a
+}
+
+export def put(a, path, fn) {
+    web.route(a["router"], "PUT", path, fn)
+    set a["routes"] = a["routes"] + 1
+    return a
+}
+
+export def del(a, path, fn) {
+    web.route(a["router"], "DELETE", path, fn)
+    set a["routes"] = a["routes"] + 1
+    return a
+}
+
+// 任意方法；methods 传 ["GET","POST"]
+export def any_of(a, methods, path, fn) {
+    var i = 0
+    while i < len(methods) {
+        web.route(a["router"], methods[i], path, fn)
+        set a["routes"] = a["routes"] + 1
+        i += 1
+    }
+    return a
+}
+
+export def mw_add(a, mw) {
+    web.add_middleware(a["router"], mw)
+    set a["middlewares"] = a["middlewares"] + 1
+    return a
+}
+
+// 访问日志（std 自带）
+export def logging(a) {
+    return mw_add(a, web.logger())
+}
+
+// 异常兜底：处理器抛错时回 500 JSON，而不是断连接
+export def recover() {
+    def mw(req, nxt) {
+        var resp = nil
+        try {
+            set resp = nxt(req)
+        } catch e {
+            set resp = web.json_resp(500, {"error": "internal"})
+        }
+        return resp
+    }
+    return mw
+}
+
+// CORS：origin 传 "*" 或具体来源
+export def cors(origin) {
+    def mw(req, nxt) {
+        var resp = nxt(req)
+        web.header(resp, "Access-Control-Allow-Origin", origin)
+        web.header(resp, "Access-Control-Allow-Headers", "Content-Type")
+        web.header(resp, "Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
+        return resp
+    }
+    return mw
+}
+
+// 静态目录：prefix 例如 "/assets"，rootdir 是磁盘目录
+export def static_dir(a, prefix, rootdir) {
+    web.mount(a["router"], prefix, rootdir)
+    return a
+}
+
+// 阻塞式启动，返回实际端口（0 = 失败，原因见 backend.describe()）
+// 注意：这里叫 start 而不是 serve —— 本模块 import 了 std.httpd，
+// 若本地也导出 serve，原生后端会把 web.serve(...) 误解析成 imx_server_serve（E1006）。
+export def start(a, host, port, workers) {
+    var rp = backend.ensure()
+    if !rp["socket"] {
+        print("ImporNet: socket 后端不可用 → " + backend.describe())
+        return 0
+    }
+    return web.serve(host, port, workers, a["router"])
+}
+
+export def halt() {
+    return web.stop()
+}
+
+export def served_count() {
+    return web.served()
+}
+
+// ---- 处理器小工具 ----
+
+// 取 JSON 请求体，解析失败返回 nil
+export def json_body(req) {
+    return json.try_parse(req["body"])
+}
+
+export def ok_json(value) {
+    return web.json_resp(200, value)
+}
+
+export def fail_json(code, msg) {
+    return web.json_resp(code, {"error": msg})
+}
+
+export def health(req) {
+    return web.json_resp(200, {"ok": true, "lib": "ImporNet", "version": "0.1.0"})
+}

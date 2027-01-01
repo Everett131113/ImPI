@@ -1,0 +1,5 @@
+// 英文包入口："menu" -> 游戏大厅
+// 用法：import menu    或    use(menu)
+import launcher as lch
+
+lch.play_game("menu")

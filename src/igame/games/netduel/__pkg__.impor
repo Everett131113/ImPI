@@ -1,0 +1,5 @@
+// 英文包入口："netduel" -> 联机对决
+// 用法：import netduel    或    use(netduel)
+import launcher as lch
+
+lch.play_game("netduel")

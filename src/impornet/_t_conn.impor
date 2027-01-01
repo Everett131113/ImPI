@@ -1,0 +1,28 @@
+// _t_conn.impor —— 量建连耗时：对 Python 端 9001 与纯 Impor 单 worker 9002 各连 4 条
+import ws
+
+def bench(port, tag) {
+    var i = 0
+    var t0 = clock()
+    while i < 4 {
+        var t = clock()
+        var h = ws.connect("ws://127.0.0.1:" + to_str(port) + "/x")
+        print("  " + tag + " 第" + to_str(i + 1) + "条 " + to_str(round((clock() - t) * 1000)) + " ms ok=" + to_str(h["ok"]))
+        if h["ok"] {
+            ws.close_conn(h)
+        }
+        set i = i + 1
+    }
+    print("  " + tag + " 合计 " + to_str(round((clock() - t0) * 1000)) + " ms")
+    return 0
+}
+
+def main() {
+    print("== Python 服务端 9001 ==")
+    bench(9001, "py")
+    print("== 纯 Impor 服务端 9002（1 worker）==")
+    bench(9002, "impor")
+    return 0
+}
+
+main()

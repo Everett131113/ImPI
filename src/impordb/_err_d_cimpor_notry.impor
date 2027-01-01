@@ -1,0 +1,13 @@
+// _err_d_cimpor_notry.impor —— 通道写失败但**不** try/catch，看未捕获异常在 tcc 档 + 重定向下是否也崩
+//
+// 三个探针的分工：
+//   _err_a_builtin.impor  内建 filewrite 失败（rt_abort，exit 1，catch 不执行）
+//   _err_b_cimpor.impor   通道写失败 + try/catch（控制台正常、重定向崩 0xC0000005）
+//   _err_d_cimpor_notry   通道写失败 + 不捕获（本文件）
+//
+//   "About_Impor\Impor 5.18.0\impor\imporc.exe" run ImporDB\_err_d_cimpor_notry.impor
+
+import cimpor
+
+cimpor.write("Z:/no_such_dir_9z/x.txt", "hi")
+print("AFTER  这行不该出现")

@@ -1,0 +1,75 @@
+# ImporOS · CImpor 通道层（chan）
+#
+# vfs 之下的宿主 IO 全收到这一层，底层走 CImpor 的 c* 通道：
+#   cexists / cread / cwrite / cdirs —— 落到 CRT / Win32，不经中间层。
+#
+# CImpor 只开 9 个通道：system / env / getcwd / setcwd / exists / read / write / dirs / exit。
+# 其中文件相关的只有 exists / read / write / dirs 四个，**没有 mkdir，也没有 move**。
+# 这两件事本层继续走 Impor 的 file* 内建，缺口在这里写明、也写进文档，
+# 等 CImpor 补齐 cmkdir / cmove 再换 —— 不在这里伪造一层假的“原生”。
+
+## 路径是否存在（原生侧与 fileexists 同一套 GetFileAttributesW，尾反斜杠行为一致）
+def exists(path) {
+    return cexists(path)
+}
+
+## 整份读成文本（UTF-8；打不开抛 IOError，与 fileread 一致）
+def read(path) {
+    return cread(path)
+}
+
+## 覆盖写，成功返回 true（与 filewrite 同型，门面层只要成败）
+## cwrite 失败时自己抛 IOError，这一行走不到 return —— 这里不 catch，门禁保持硬的
+def write(path, text) {
+    var n = cwrite(path, text)
+    return n >= 0
+}
+
+## 覆盖写，返回写入字节数（cwrite 原值；需要核「到底写了几个字节」时用这个）
+def write_n(path, text) {
+    return cwrite(path, text)
+}
+
+## 列目录项：cdirs 不保证顺序，这里按名字升序，保证 ls 输出可复现
+## （arrsort 是原地排序、返回 none，不能直接 return arrsort(...)）
+def list(path) {
+    var a = cdirs(path)
+    arrsort(a)
+    return a
+}
+
+## 建目录（递归、已存在忽略）—— CImpor 通道缺口，走 file* 内建
+def mkdir(path) {
+    return filemkdir(path)
+}
+
+## 改名 / 移动 —— CImpor 通道缺口，走 file* 内建
+def move(old_p, new_p) {
+    return filemv(old_p, new_p)
+}
+
+## 通道清单（自检与 sysmon 对着核）
+def channels() {
+    return [
+        {"name": "exists", "native": true, "impl": "cexists"},
+        {"name": "read", "native": true, "impl": "cread"},
+        {"name": "write", "native": true, "impl": "cwrite"},
+        {"name": "list", "native": true, "impl": "cdirs"},
+        {"name": "mkdir", "native": false, "impl": "filemkdir"},
+        {"name": "move", "native": false, "impl": "filemv"}
+    ]
+}
+
+## 几个走原生通道、几个回落（回落项就是 CImpor 的缺口）
+def coverage() {
+    var n = 0
+    var f = 0
+    for c in channels() {
+        if c["native"] {
+            n = n + 1
+        } else {
+            f = f + 1
+        }
+    }
+    return {"native": n, "fallback": f}
+}

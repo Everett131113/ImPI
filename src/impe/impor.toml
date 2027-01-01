@@ -1,0 +1,15 @@
+[project]
+name = "impe"
+version = "0.4.0"
+description = "PE 生成后端：把机器码直接写成 PE32+，带栈帧/局部变量/四则/地板除与取模/分支/函数/字符串变量，还能吃 imporc 的 asm 行 IR（impe_asm），全程不经 tcc / gcc / 汇编器 / 链接器"
+tags = ["pe", "backend", "codegen", "native", "no-toolchain"]
+# 入口就是门面本身。文件名全小写，避开 Windows 大小写不敏感那一坑
+# （CImpor 那边因为这个坑，两个文件必须导出同一套名字）。
+entry = "impe.impor"
+sandbox_default = false
+
+[module_search_paths]
+paths = ["./"]
+
+# 零依赖：只用语言内建（print/strcut/strfind/filewritebytes）。
+[dependencies]

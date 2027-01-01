@@ -1,0 +1,5 @@
+// 英文包入口："demolish" -> 拆
+// 用法：import demolish    或    use(demolish)
+import launcher as lch
+
+lch.play_game("demolish")

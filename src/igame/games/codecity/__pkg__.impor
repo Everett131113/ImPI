@@ -1,0 +1,5 @@
+// 英文包入口："codecity" -> 指令之城
+// 用法：import codecity    或    use(codecity)
+import launcher as lch
+
+lch.play_game("codecity")

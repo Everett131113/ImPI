@@ -1,0 +1,22 @@
+# demo_impe.impor —— ImPE x64 的 M2 演示：一个 exe 里跑八件事
+#
+# 程序本体在 samples_impe.impor 里（selfcheck 也用它，两边不会走样），
+# 这里只负责组装、写出、跑起来看结果：
+#   5050 / 3628800 / 55 / -24 / 20 / -19 / 7 / ImPE M2
+#
+# 跑法（先进入 ImPE 目录，这样 import 命中同目录的 impe.impor，
+# 产物也落在本目录里，不弄脏总仓根）：
+#   ..\About_Impor\Impor 5.18.0\impor.bat run demo_impe.impor
+#
+# 全程不碰 tcc / gcc / 汇编器 / 链接器。
+
+import impe
+import samples_impe
+
+var ncode = samples_impe.build_all()
+
+print("ImPE ", impe.version(), "，机器码 ", ncode, " 字节，函数 ", impe.fn_count(), " 个")
+var nb = impe.write_exe("demo_impe.exe")
+print("生成 demo_impe.exe：", nb, " 字节")
+var rc = system("demo_impe.exe > _impe_demo_out.txt 2>&1")
+print("运行退出码 ", rc, "，输出见 _impe_demo_out.txt")

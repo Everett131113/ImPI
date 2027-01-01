@@ -1,0 +1,37 @@
+// ImporNet/_queue_demo.impor —— 离线队列的完整闭环演示
+//
+// 要看到的事：一条请求先发失败 → 留在盘上；服务端起来后再 drain → 发出去、行消失。
+// 这正是 client.retry() 缺的那一步（重试完就丢）。
+//
+// 用法（两个终端）：
+//   终端1  cd ImporNet ; impor run _netserver.impor     （或直接跑 _netserver__run.exe）
+//   终端2  cd ImporNet ; impor run _queue_demo.impor
+// 演示会自己起一次请求：先把队列攒到 18081（无服务），再 drain 到 18080（有服务）。
+
+import std.json as json
+import ImporNet as net
+
+print("ImporNet " + net.version())
+
+net.queue_open("_qdemo")
+net.queue_clear()
+print("队列初始 " + to_str(net.queue_size()) + " 条")
+
+// ① 目标端口没人听 → 入队，然后 drain 必然失败，记录要留着
+net.queue_put("GET", "http://127.0.0.1:18081/dead", "", "")
+print("入队后 " + to_str(net.queue_size()) + " 条")
+var r1 = net.queue_drain(0)
+print("第一次 drain：" + json.stringify(r1))
+print("失败后仍留 " + to_str(net.queue_size()) + " 条，last=" + to_str(net.queue_list()[0]["last"]))
+
+// ② 这条记录换个能连的地址，模拟"下次开机网络好了，重新补发"
+//    （真实场景里 url 不变，是服务端恢复；这里为了让演示一键可跑而改地址）
+print("提示：请确认 18080 上有服务端在跑（/ok 是它的健康检查路由）")
+net.queue_clear()
+net.queue_put("GET", "http://127.0.0.1:18080/ok", "", "")
+var r2 = net.queue_drain(0)
+print("第二次 drain：" + json.stringify(r2))
+print("成功后剩 " + to_str(net.queue_size()) + " 条")
+
+net.queue_clear()
+print("== 演示结束 ==")

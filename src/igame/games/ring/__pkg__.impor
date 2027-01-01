@@ -1,0 +1,5 @@
+// 英文包入口："ring" -> 雨夜擂台
+// 用法：import ring    或    use(ring)
+import launcher as lch
+
+lch.play_game("ring")

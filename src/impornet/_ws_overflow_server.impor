@@ -1,0 +1,17 @@
+// ImporNet/_ws_overflow_server.impor —— 过载/排队观察用服务端（1 worker, backlog 2, port 9004）
+//   impor run _ws_overflow_server.impor
+// 目的：worker 只有 1 个，第二条连接必然进等待队列；backlog=2 时第 4 条起该被内核拒。
+import ws
+
+def echo(h, m) {
+    ws.send_text(h, "echo:" + m["text"])
+    return true
+}
+
+def main() {
+    print("监听 9004（1 worker, backlog 2, idle 800ms）")
+    ws.serve("127.0.0.1", 9004, 1, echo, 2, 800)
+    return 0
+}
+
+main()

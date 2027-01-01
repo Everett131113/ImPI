@@ -1,0 +1,145 @@
+// CImpor —— 大库之一：让 Impor 直接落到电脑底层
+//
+// 定位：Impor 的语法，C 的脚底。
+//
+// 它不是另起一套解释器，而是 Impor 的**执行引擎换挡**：脚本顶层写
+//   import cimpor
+// 之后，整段代码不再由 IR 解释器逐节点求值，而是编成原生 C 产物直接跑；
+// 16 个通道直接落到 CRT / Win32，不经 Python、不经任何中间层。
+//
+// 两个契约（不要改）：
+//   1. 切换不受 IMPOR_RUN_NATIVE=0 影响——写了 import cimpor 就一定走原生。
+//   2. 承接不了就报编译错误，绝不悄悄退回解释器——回退等于切换没发生，
+//      却让人以为在跑原生代码。
+//
+// 本文件与语言本体根下的 cimpor.impor 导出**同一套名字**，原因是个坑：
+// Windows 文件名不区分大小写，脚本放在本目录里跑时，模块搜索的第一站
+// 「脚本目录」会把 CImpor.impor 当成 cimpor.impor 命中。所以这里必须
+// 和门面一样导出 8 个通道，否则 `import cimpor` 在本目录里跑会报
+// E1006「模块没有属性 getcwd」。
+
+
+def system(cmd)
+    return csystem(cmd)
+
+
+export system
+
+
+def env(name)
+    return cenv(name)
+
+
+export env
+
+
+def getcwd()
+    return cgetcwd()
+
+
+export getcwd
+
+
+def setcwd(path)
+    return csetcwd(path)
+
+
+export setcwd
+
+
+def exists(path)
+    return cexists(path)
+
+
+export exists
+
+
+def read(path)
+    return cread(path)
+
+
+export read
+
+
+def write(path, text)
+    return cwrite(path, text)
+
+
+export write
+
+
+def dirs(path)
+    return cdirs(path)
+
+
+export dirs
+
+
+// 落盘四件（2027-01-01 补）：mkdir / move / append / size。
+// 内建的 filemkdir、filemv、fileappend 失败时走 rt_abort 直接退出进程，
+// 外面的 try/catch 接不住——那是「崩了不能收尾」。这四个走通道，失败抛 IOError。
+def mkdir(path)
+    return cmkdir(path)
+
+
+export mkdir
+
+
+def move(oldpath, newpath)
+    return cmv(oldpath, newpath)
+
+
+export move
+
+
+def append(path, text)
+    return cappend(path, text)
+
+
+export append
+
+
+def size(path)
+    return csize(path)
+
+
+export size
+
+
+// 纯文本三件（2027-01-01 第二档）：lines / cat / dirname。
+// 内建的 filelines、filecat 打不开文件时走 rt_abort 直接退出进程，try/catch 接不住；
+// 这两个走通道抛 IOError。dirname 是纯字符串运算，不碰文件系统。
+def lines(path)
+    return clines(path)
+
+
+export lines
+
+
+def cat(a, b)
+    return ccat(a, b)
+
+
+export cat
+
+
+def dirname(path)
+    return cdirname(path)
+
+
+export dirname
+
+
+def version()
+    return "0.3.0"
+
+
+export version
+
+
+// 十六个通道的名字（含只能走内建的 exit）。写成数组返回，方便自测对着核。
+def channels()
+    return ["system", "env", "getcwd", "setcwd", "exists", "read", "write", "dirs", "mkdir", "move", "append", "size", "lines", "cat", "dirname", "exit"]
+
+
+export channels

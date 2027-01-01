@@ -1,0 +1,4 @@
+demo_impe.impor : 已生成  demo_impe__run.exe
+ImPE  0.4.0 ，机器码  2161  字节，函数  2  个
+生成 demo_impe.exe： 8704  字节
+运行退出码  0 ，输出见 _impe_demo_out.txt

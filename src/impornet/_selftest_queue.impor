@@ -1,0 +1,55 @@
+// ImporNet/_selftest_queue.impor —— 离线队列自测
+//   cwd=ImporNet，python "…\Impor 5.17.0\Impor.py" run _selftest_queue.impor
+// 只读本地回环，不连外网。
+
+import std.json as json
+import netq
+
+var g_pass = 0
+var g_fail = 0
+
+def check(name, cond) {
+    if cond == true {
+        set g_pass = g_pass + 1
+        print("  PASS  " + name)
+    } else {
+        set g_fail = g_fail + 1
+        print("  FAIL  " + name)
+    }
+}
+
+print("== 离线队列自测 ==")
+
+netq.open_q("_qtest")
+check("打开队列库", netq.info()["count"] == 0)
+
+var id1 = netq.enqueue("GET", "http://127.0.0.1:9/none", "", "")
+check("入队返回 id", strfind(id1, "q") == 0)
+var id2 = netq.enqueue_json("http://127.0.0.1:9/x", { "a": 1 })
+check("第二次入队 id 不同", id1 != id2)
+check("队列长度 2", netq.size() == 2)
+
+var recs = netq.queued()
+check("queued 返回 2 条", len(recs) == 2)
+check("记录字段完整", recs[0]["method"] == "GET" and recs[0]["tries"] == 0)
+check("JSON 体被序列化", strfind(recs[1]["body"], "\"a\"") >= 0)
+
+// 真发一次：127.0.0.1:9 必然失败（discard 端口，也可能被拒绝/后端没装）
+var r1 = netq.drain(0)
+check("drain 一条也没发成功", r1["sent"] == 0)
+check("drain 后全留着", r1["left"] == 2)
+check("tries 递增到 1", netq.queued()[0]["tries"] == 1)
+check("last 记了原因", len(to_str(netq.queued()[0]["last"])) > 0)
+
+// limit 限的是"尝试"条数，不是成功条数：全失败也得能停下来
+var r2 = netq.drain(1)
+check("limit=1 只尝试 1 条", r2["tried"] == 1)
+check("limit 生效后仍剩 1 条未试", r2["left"] == 1 and r2["total"] == 2)
+
+check("info 里有库文件路径", strfind(to_str(netq.info()["file"]), "net_queue.idb") > 0)
+
+netq.clear_all()
+check("clear_all 后为空", netq.size() == 0)
+
+print("== 结果 ==")
+print("  通过 " + to_str(g_pass) + " / 失败 " + to_str(g_fail))

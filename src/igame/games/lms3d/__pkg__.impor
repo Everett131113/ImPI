@@ -1,0 +1,5 @@
+// 英文包入口："lms3d" -> 二万五千里 3D
+// 用法：import lms3d    或    use(lms3d)
+import launcher as lch
+
+lch.play_game("lms3d")

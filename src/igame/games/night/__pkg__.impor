@@ -1,0 +1,5 @@
+// 英文包入口："night" -> Impor的午夜后宫
+// 用法：import night    或    use(night)
+import launcher as lch
+
+lch.play_game("night")

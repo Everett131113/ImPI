@@ -1,0 +1,5 @@
+// 英文包入口："lamp" -> 灯
+// 用法：import lamp    或    use(lamp)
+import launcher as lch
+
+lch.play_game("lamp")

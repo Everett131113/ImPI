@@ -1,0 +1,5 @@
+// 英文包入口："jademaster" -> 解玉
+// 用法：import jademaster    或    use(jademaster)
+import launcher as lch
+
+lch.play_game("jademaster")

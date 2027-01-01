@@ -1,0 +1,16 @@
+[project]
+name = "igame"
+version = "0.9.0"
+description = "游戏引擎库：图形/数学/物理/音频/场景/存档/联机 28 个模块，游戏目录是它的消费者"
+tags = ["game", "engine", "gfx", "audio", "physics"]
+entry = "Igame.impor"
+sandbox_default = false
+
+[module_search_paths]
+paths = ["./games", "..", "./"]
+
+# 真实消费：isave -> ImporDB，netglue -> ImporNet，train_xq -> imporml
+[dependencies]
+impordb = "0.1.1-beta"
+impornet = "1.1.1"
+imporml = "0.9.0"

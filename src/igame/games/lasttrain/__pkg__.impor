@@ -1,0 +1,5 @@
+// 英文包入口："lasttrain" -> 末班车
+// 用法：import lasttrain    或    use(lasttrain)
+import launcher as lch
+
+lch.play_game("lasttrain")

@@ -1,0 +1,36 @@
+// Igame 包入口（pkg 管理器与 `import Igame` 都认这一份）
+//
+// 内容必须与同目录 Igame.impor 一致：pkg\<名>\ 下 __pkg__.impor 优先被命中，
+// 两份不同步时外部 import 拿到的就是这一份。
+//
+// 2026-12-31 变更：这份原来是 `import launcher; launcher.play()` —— 也就是
+// `import Igame` 会直接开游戏大厅。那属于「产品层吃掉库层」：任何想拿引擎的
+// 调用方一 import 就被拉进 GUI。现在改成库门面；大厅仍可从 launcher.impor 与
+// 玩《游戏大厅》.bat 进，产品入口没丢。
+//
+// 为什么门面不 import 那 31 个模块：不带别名的 `import igfx` + `export igfx`
+// 会被自举编译器在 mi_attrs_cls 抛 E1002；带别名（`import igfx as G` + `export G`）
+// 虽可编，但会让每个只想拿版本号的调用方都被迫编译整个引擎（31 模块 7000 行）。
+// 所以这里只给版本与清单，模块按名 import —— 与 games\ 里既有写法一致。
+
+def version() {
+    return "0.9.0"
+}
+
+// 引擎模块清单（按名 import 这些模块）
+// 0.9.0：g3d / gphys / gaudio 已归档到 _Archive\v1_tkinter后端，不再列出。
+def modules() {
+    return ["igfx", "imath", "icollide", "ipart", "ianim", "iscene",
+            "iaudio", "iwav", "isnd", "ibgm", "ikeys", "ihud", "icon",
+            "istate", "isession", "ipool", "ipause", "isetting", "iconfig", "ihelp",
+            "isave", "irank", "iaiopp", "inet", "gnet", "netglue", "igames", "launcher"]
+}
+
+// 宿主清单：这几个 .dll 是 Windows 平台层，缺了引擎在 Windows 上起不来
+def hosts() {
+    return ["zxwin64.dll", "zxciv64.dll", "zxsky64.dll"]
+}
+
+export version
+export modules
+export hosts

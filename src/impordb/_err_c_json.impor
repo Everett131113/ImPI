@@ -1,0 +1,17 @@
+// _err_c_json.impor —— 与 CImpor 无关的一条对照：普通 json_decode 抛错能否被 catch
+//
+// 用途：判断「tcc 档产物 + stdout 重定向 + 进 catch」这套组合是不是 CImpor 特有，
+// 还是整个 tcc 链的异常展开通病。跑法与 _err_b_cimpor.impor 完全一致。
+//
+//   "About_Impor\Impor 5.18.0\impor\imporc.exe" run ImporDB\_err_c_json.impor
+
+var caught = false
+try
+    var x = json_decode("{bad_json")
+catch err
+    caught = true
+
+if caught
+    print("CAUGHT  json_decode 的错被 catch 接住了")
+else
+    print("MISSED  json_decode 没抛错也没进 catch")

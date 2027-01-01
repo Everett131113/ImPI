@@ -9,6 +9,15 @@
         "url": "calc-1.0.0.zip"
       }
     },
+    "cimpor": {
+      "0.3.0": {
+        "description": "执行引擎换挡：import 之后整段代码编成原生 C 产物直接跑，16 个通道落到 CRT / Win32",
+        "entry": "cimpor.impor",
+        "module": "cimpor",
+        "sha256": "5822472e2c02ddd8befa4f29049fff1c3d03640046b80ff98793083a623147f2",
+        "url": "cimpor-0.3.0.zip"
+      }
+    },
     "device_log_cleaner": {
       "1.0.0": {
         "description": "把 PLC / HMI / 变频器各不相同的日志统一成可排序、可过滤的 CSV",
@@ -34,6 +43,24 @@
         "module": "guess",
         "sha256": "444c68241c8f5f0a7752fadd2f410bc7cbd4d9ce8366a96931fe68f3a45f6c02",
         "url": "guess-1.0.0.zip"
+      }
+    },
+    "igame": {
+      "0.9.0": {
+        "description": "游戏引擎库：图形/数学/物理/音频/场景/存档/联机 28 个模块，游戏目录是它的消费者",
+        "entry": "Igame.impor",
+        "module": "igame",
+        "sha256": "271868dd98cf55895d4a4952e472942d47f15e23a2292df9c28557f5b990a9df",
+        "url": "igame-0.9.0.zip"
+      }
+    },
+    "impe": {
+      "0.4.0": {
+        "description": "PE 生成后端：把机器码直接写成 PE32+，带栈帧/局部变量/四则/地板除与取模/分支/函数/字符串变量，还能吃 imporc 的 asm 行 IR（impe_asm），全程不经 tcc / gcc / 汇编器 / 链接器",
+        "entry": "impe.impor",
+        "module": "impe",
+        "sha256": "6995a523e841d689a8d99e131eb561ca1bffe20aa4ea5a328c57db492baf925b",
+        "url": "impe-0.4.0.zip"
       }
     },
     "impor_action": {
@@ -178,6 +205,33 @@
         "module": "impor_wasm_dom",
         "sha256": "c3e32b8a66c95c05b249997aa2c8476a015756cc2e7972600380dd5647baf4a2",
         "url": "impor_wasm_dom-1.0.0.zip"
+      }
+    },
+    "impordb": {
+      "0.1.1-beta": {
+        "description": "数据层：一个库一个目录，一张表一个 .idb，一行一条 JSON，原子落盘",
+        "entry": "ImporDB.impor",
+        "module": "impordb",
+        "sha256": "4e6e4fb0c10edbd1a83b9f526b064305ae68d174759c24ecdb591507edbf7750",
+        "url": "impordb-0.1.1-beta.zip"
+      }
+    },
+    "impornet": {
+      "1.1.1": {
+        "description": "网络层：后端自举、统一返回形状、失败可见；含直连 HTTP、WebSocket、离线队列",
+        "entry": "ImporNet.impor",
+        "module": "impornet",
+        "sha256": "e008ae70344244e5b63aa12b4d02bb70a48cb43928aab35ae48caeef0c33a95f",
+        "url": "impornet-1.1.1.zip"
+      }
+    },
+    "imporos": {
+      "1.6.0": {
+        "description": "内核库：引导、VFS、进程、系统调用、TUI/GUI、持久化；产品层是 WinImpor NT",
+        "entry": "src/ImporOS.impor",
+        "module": "imporos",
+        "sha256": "6805c030d123613759d97a5f9002d5d1170e2e8cfbe64e4224f150b861d923e4",
+        "url": "imporos-1.6.0.zip"
       }
     },
     "inspection_report": {

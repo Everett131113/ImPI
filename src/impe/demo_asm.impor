@@ -1,0 +1,25 @@
+# demo_asm.impor —— IR 层演示：asm 行 → 机器码 → PE，全程不经 tcc / gcc
+#
+# 跑法（必须在本目录内，否则 import impe 会失配）：
+#   ..\About_Impor\Impor 5.18.0\impor.bat run demo_asm.impor
+#
+# 期望输出三行数字：5050 / 3628800 / 427
+# 注意：ImPE 往控制台写的是 UTF-8 字节，GBK 代码页里中文会显示成 ??，
+# 所以样例里的标签一律用 ASCII（想看中文先 chcp 65001）。
+# 程序本体在 samples_asm.impor 里，自测吃同一份。
+
+import impe
+import impe_asm
+import samples_asm
+
+var nc = samples_asm.build_all()
+print("机器码 " + str(nc) + " 字节，错 " + str(samples_asm.bad_count()) + " 条")
+var bt = samples_asm.bad_text()
+if len(bt) > 0
+    print("  " + bt)
+
+var nb = impe.write_exe("demo_asm.exe")
+print("生成 demo_asm.exe：" + str(nb) + " 字节")
+
+var rc = system("demo_asm.exe > _asm_out.txt 2>&1")
+print("运行退出码 " + str(rc) + "，输出见 _asm_out.txt")

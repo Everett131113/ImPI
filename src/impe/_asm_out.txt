@@ -1,0 +1,6 @@
+ir loop sum 1..100
+5050
+ir loop fact 10
+3628800
+ir bits and [reg]
+427

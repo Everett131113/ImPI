@@ -1,0 +1,15 @@
+[project]
+name = "imporos"
+version = "1.6.0"
+description = "内核库：引导、VFS、进程、系统调用、TUI/GUI、持久化；产品层是 WinImpor NT"
+tags = ["os", "kernel", "vfs", "tui", "gui"]
+entry = "src/ImporOS.impor"
+# 故意保持 true：ImporOS 引导时只碰自己挂载的 root，不放开真实文件系统
+sandbox_default = true
+
+[module_search_paths]
+paths = ["./src", "./"]
+
+# kpersist（跨开机记忆层）落在 ImporDB 上，是真实依赖
+[dependencies]
+impordb = "0.1.1-beta"

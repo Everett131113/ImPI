@@ -1,0 +1,21 @@
+// 门面验收：import ImporNet as net 之后能不能直接用 WS
+import ImporNet as net
+
+def main() {
+    print("版本=" + net.version())
+    var h = net.ws_connect("ws://127.0.0.1:9002/facade")
+    print("握手=" + to_str(h["ok"]) + " 错误=" + to_str(h["error"]))
+    if !h["ok"] {
+        return 1
+    }
+    net.ws_send(h, "走门面")
+    var m = net.ws_recv(h)
+    print("回声=" + m["text"])
+    net.ws_send_bin(h, [9, 8, 7])
+    var mb = net.ws_recv(h)
+    print("二进制=" + to_str(mb["bytes"]))
+    net.ws_close(h)
+    return 0
+}
+
+main()

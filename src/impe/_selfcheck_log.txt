@@ -1,0 +1,63 @@
+selfcheck_impe.impor : 已生成  selfcheck_impe__run.exe
+PASS  build 返回非空
+PASS  DOS 头是 MZ
+PASS  e_lfanew = 64
+PASS  PE 签名
+PASS  Machine = 0x8664（x64）
+PASS  节数 = 1
+PASS  可选头 magic = 0x20B（PE32+）
+PASS  入口 RVA = 4096
+PASS  文件长度 = 512 + 8192
+PASS  节名是 .text
+PASS  导入表 RVA = 11264
+PASS  by(-1) = 255（截断取模要修）
+PASS  put32 小端四字节
+PASS  chcode('A') = 65
+PASS  同一串登记两次拿到同一偏移
+PASS  write_exe 写出 8704 字节
+PASS  产物退出码 = 0 且留下输出
+PASS  输出含 ImPE x64
+PASS  输出含正数 2027
+PASS  输出含负数 -13
+PASS  frame_size(0) = 128
+PASS  frame_size(1) = 144（对齐到 16）
+PASS  slot_disp(0) = -8
+PASS  op_int 发射 10 字节（48 B8 + imm64）
+PASS  version = 0.4.0
+PASS  features 列出 floor_div
+PASS  unsupported 不再列 mod
+PASS  features 列出 asm_ir(impe_asm)
+PASS  unsupported 列出 asm_mem_imm
+PASS  op_div_int 发射 39 字节
+PASS  除法修正段是 48 85 D2（test rdx,rdx）
+PASS  op_str_eq 发射 80 字节
+PASS  M2 机器码已过 1000 字节
+PASS  登记了 2 个函数
+PASS  M2 程序写出 8704 字节
+PASS  M2 产物退出码 = 0
+PASS  循环累加 1..100 = 5050
+PASS  迭代阶乘 fact(10) = 3628800
+PASS  递归斐波那契 fib(10) = 55
+PASS  地板除 (-700)/30 = -24
+PASS  地板取模 (-700)%30 = 20
+PASS  地板取模 701%(-30) = -19
+PASS  输出总长 55 字节（十一行齐全、无多余）
+PASS  字符串变量打出 ImPE M2
+PASS  相等比较为真（1 + 4320 = 4321）
+PASS  相等比较为假（0 + 4320 = 4320）
+PASS  asm 块序言：push rbp / mov rbp,rsp / sub rsp,144
+PASS  槽基址是 49 89 E2（mov r10,rsp）
+PASS  mem,imm 形态被 IR 拒绝
+PASS  拒绝时给出错误说明
+PASS  IR 三段块全解析，0 条错
+PASS  IR 机器码已过 700 字节
+PASS  IR 程序写出 8704 字节
+PASS  IR 产物退出码 = 0
+PASS  IR 槽 + 后向跳：累加 1..100 = 5050
+PASS  IR imul 循环：10! = 3628800
+PASS  IR 位运算 + [reg] 读回：17*23 + 36 = 427
+PASS  IR 输出总长 70 字节（六行齐全）
+PASS  没写序言的程序也退出 0（call 前自动补 8）
+PASS  没写序言的程序照样打出 7
+
+通过 60 / 60    失败 0

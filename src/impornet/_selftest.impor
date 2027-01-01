@@ -1,0 +1,71 @@
+// ImporNet/tests/selftest.impor —— 契约自测（客户端侧）
+//   impor run tests\selftest.impor
+// 前置：tests\server.impor 已在另一个进程里跑起来（端口 18080）
+
+import std.json as json
+import client
+import backend
+
+var g_pass = 0
+var g_fail = 0
+
+def check(name, cond) {
+    if cond {
+        set g_pass = g_pass + 1
+        print("  PASS  " + name)
+    } else {
+        set g_fail = g_fail + 1
+        print("  FAIL  " + name)
+    }
+}
+
+def main() {
+    print("== 后端自举 ==")
+    var rep = backend.ensure()
+    print("  " + backend.describe())
+    check("http 后端就绪", rep["http"])
+    check("socket 后端就绪", rep["socket"])
+
+    var base = "http://127.0.0.1:18080"
+
+    print("== 客户端 ==")
+    var r1 = client.get(base + "/")
+    print("  GET / → " + to_str(r1["status"]) + " / " + to_str(r1["ms"]) + "ms / backend=" + to_str(r1["backend"]))
+    check("GET / 返回 200", r1["status"] == 200)
+    check("响应体含 ImporNet", strfind(r1["body"], "ImporNet") >= 0)
+
+    var r2 = client.post_json(base + "/echo", {"a": 1, "b": "中文"})
+    check("POST /echo 返回 200", r2["status"] == 200)
+    var j2 = r2["json"]
+    check("响应可解析为 JSON", j2 != nil)
+    check("JSON 回显含中文", strfind(r2["body"], "中文") >= 0)
+
+    var r3 = client.get(base + "/ok")
+    check("健康检查 200", r3["status"] == 200)
+
+    var r4 = client.get(base + "/form?q=hello&name=x")
+    check("查询串解析 200", r4["status"] == 200)
+    if r4["json"] != nil {
+        // /form 故意把整个 query 字典放在 "q" 键下（信息更全），单值取用 form_get。
+        // 早先这里写的是 json.get(..., "q") == "hello"，把整包当成了标量，永远失败。
+        var qa = json.get(r4["json"], "q", nil)
+        check("查询串整包回显", qa != nil)
+        if qa != nil {
+            check("查询串 q 正确", to_str(json.get(qa, "q", "")) == "hello")
+            check("查询串 name 正确", to_str(json.get(qa, "name", "")) == "x")
+        }
+        check("form_get 单值正确", to_str(json.get(r4["json"], "name", "")) == "x")
+    }
+
+    var r5 = client.get(base + "/not-registered")
+    check("未注册路由返回 404", r5["status"] == 404)
+
+    print("== 结果 ==")
+    print("  通过 " + to_str(g_pass) + " / 失败 " + to_str(g_fail))
+    if g_fail > 0 {
+        exit(1)
+    }
+    return 0
+}
+
+main()

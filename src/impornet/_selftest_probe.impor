@@ -1,0 +1,5 @@
+
+import client
+var r = client.get("http://127.0.0.1:18080/form?q=hello&name=x")
+print("status=" + to_str(r["status"]))
+print("body=" + to_str(r["body"]))

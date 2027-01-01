@@ -1,0 +1,150 @@
+// ImporNet/src/backend.impor —— 后端自举
+//
+// 为什么需要这一层：Impor 的 socket / http 能力全在两个绑定 DLL 里
+//   bindings/socket/impor_bind_socket.dll   服务端：listen/accept/recv/send
+//   bindings/http/impor_bind_http.dll       客户端：WinHTTP，带 TLS
+// 而**已安装的 runtime 里没有这两个 DLL**（Programs\Impor 下只有 bin 和 runtime）。
+// std 的兜底是静默降级：std.http 退到 curl、std.socket 不可用、
+// sock.bytelen 退化成字符数（"中文" 会返回 2 而不是 6，Content-Length 就错了）。
+//
+// 这一层把「静默降级」变成「逐个候选试加载，失败就说清缺哪层」。
+//
+// 两条硬约束（踩过的）：
+//   1. ffi_open 的相对路径按**脚本目录**解析，fileexists 按**进程 cwd** 解析。
+//      所以不要去 fileexists 预检，直接试 configure，看 ready()。
+//   2. 原生库必须登记在项目根的 .impor/ffi_allow.json 里（编译期烘焙），
+//      否则 ffi_open 直接 E1099，跟路径对不对无关。
+
+import std.http as http
+import std.socket as sock
+
+var g_http_dir = ""
+var g_sock_dir = ""
+var g_tried = false
+
+// 候选前缀：cwd 与脚本目录可能不同，所以层数与 bindings 两种拼法都放进去。
+// 5.18.0 实测补充：包被装到 ~/.impor/pkg/<名> 或项目 impor_modules/<名> 后，
+// 消费者脚本在别处，exedir 指不到本库的 bindings\\，必须显式带上包自身落点。
+// 环境变量的兜底读法：解释器 5.17.4 里没有 getenv 内建（native/C 后端有）。
+// 直接写 getenv 会让「用解释器 import ImporNet」在 backend 初始化就 E1008，
+// 所以这里包一层 try：拿不到就当空串，路径靠 exedir 兜底。
+def _env(k, dflt)
+    var v = dflt
+    try
+        set v = getenv(k, dflt)
+    catch err
+        set v = dflt
+    return v
+
+def _prefixes() {
+    var home = _env("USERPROFILE", "")
+    if len(home) == 0
+        set home = _env("HOME", "")
+    var pk = ""
+    if len(home) > 0
+        set pk = home + "/.impor/pkg/ImporNet/bindings/"
+    var ed = exedir() + "/"
+    return [
+        "",
+        "../",
+        "../../",
+        "bindings/",
+        "../bindings/",
+        "../../bindings/",
+        ed + "bindings/",
+        ed + "../bindings/",
+        pk,
+        "impor_modules/ImporNet/bindings/",
+        "lib/ImporNet/bindings/"
+    ]
+}
+
+// 逐个试：真正 configure 成功（ready 为 true）才算命中
+export def http_dll() {
+    var list = _prefixes()
+    var i = 0
+    while i < len(list) {
+        var p = list[i] + "http/impor_bind_http.dll"
+        if http.configure(p) {
+            return p
+        }
+        i += 1
+    }
+    return ""
+}
+
+export def socket_dll() {
+    var list = _prefixes()
+    var i = 0
+    while i < len(list) {
+        var p = list[i] + "socket/impor_bind_socket.dll"
+        if sock.configure(p) {
+            return p
+        }
+        i += 1
+    }
+    return ""
+}
+
+// 显式指定（覆盖自动定位）
+// 注意：故意不叫 configure —— 本模块 import 了 std.http，同名会让原生后端
+// 把 http.configure 误解析成 imx_backend_configure（E1006）。
+export def set_dlls(http_path, socket_path) {
+    if len(http_path) > 0 {
+        if http.configure(http_path) {
+            set g_http_dir = http_path
+        }
+    }
+    if len(socket_path) > 0 {
+        if sock.configure(socket_path) {
+            set g_sock_dir = socket_path
+        }
+    }
+    set g_tried = true
+    return report()
+}
+
+// 自举：幂等，不抛错，缺什么写进报告
+export def ensure() {
+    if !g_tried {
+        set g_tried = true
+        set g_http_dir = http_dll()
+        set g_sock_dir = socket_dll()
+    }
+    return report()
+}
+
+export def report() {
+    return {
+        "http": http.ready(),
+        "socket": sock.ready(),
+        "http_dll": g_http_dir,
+        "socket_dll": g_sock_dir,
+        "socket_why": sock.why()
+    }
+}
+
+export def http_ready() {
+    return http.ready()
+}
+
+export def socket_ready() {
+    return sock.ready()
+}
+
+// 人读状态，一句话说清缺哪层
+export def describe() {
+    var r = report()
+    var s = "http=" + to_str(r["http"]) + "（" + r["http_dll"] + "）"
+    s += "  socket=" + to_str(r["socket"]) + "（" + r["socket_dll"] + "）"
+    if !r["socket"] and len(r["socket_why"]) > 0 {
+        s += "  socket 失败原因：" + r["socket_why"]
+    }
+    return s
+}
+
+// 两层都就绪才算健康
+export def healthy() {
+    var r = ensure()
+    return r["http"] and r["socket"]
+}

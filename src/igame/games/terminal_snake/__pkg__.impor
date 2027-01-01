@@ -1,0 +1,5 @@
+// 英文包入口："terminal_snake" -> 终端贪吃蛇
+// 用法：import terminal_snake    或    use(terminal_snake)
+import launcher as lch
+
+lch.play_game("terminal_snake")

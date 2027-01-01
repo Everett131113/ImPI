@@ -1,0 +1,8 @@
+// ImporOS 程序入口（构建 ImporOS.exe 时用的就是它）
+//
+// 单独一个文件的意义：让 kernel.impor 变成可以安全 import 的库模块。
+// 以前 main() 写在 kernel.impor 末尾，import kernel 会直接跑完引导进 shell。
+
+import kernel
+
+kernel.main()

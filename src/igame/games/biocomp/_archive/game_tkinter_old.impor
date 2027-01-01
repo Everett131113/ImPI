@@ -1,0 +1,1604 @@
+# ==============================================================
+#  《生化公司》Helix Bio · 进化 / 事件 / 科技树
+#  纯 Impor (I++) 编写 · tkinter 画布渲染 · 无需第三方库
+#  画面 1440×900 · DPI 感知 · 生物实验室控制台视觉 · 逻辑固定 1/60 秒步长
+#  玩法：按住培养舱养菌株 → 诱导进化（6 个形态，最终 X-13 神秘病毒）
+#        → 投放市场换营收 / 点科技树 / 应对突发事件 → 300 万上市
+#  操作：鼠标按住培养舱；1/2/3/4 投放；R 重开；Esc 退出
+# ==============================================================
+
+import tkinter
+import math
+import ctypes
+
+var W = 1440
+var H = 900
+var TICK = 4
+var STEP = 1.0 / 60.0
+var logic_acc = 0.0
+var logic_last = 0.0
+
+# -------------------- 布局 --------------------
+var HD_Y0 = 26
+var HD_Y1 = 120
+var PY0 = 136
+var PY1 = 806
+var LX0 = 36
+var LX1 = 470
+var MX0 = 486
+var MX1 = 858
+var RX0 = 874
+var RX1 = 1404
+var DCX = 253
+var DCY = 386
+var DR = 116
+var MKX0 = 894
+var MKX1 = 1384
+var MKY0 = 202
+var MKCARD = 134
+var MKGAP = 10
+var NX0 = 558
+var NXSTEP = 98
+var NY0 = 258
+var NYSTEP = 152
+var NW = 46
+var NH = 38
+var EVX0 = 470
+var EVX1 = 1000
+var EVY0 = 536
+var EVY1 = 752
+var EBTN_Y0 = 686
+var EBTN_Y1 = 740
+
+# -------------------- 调色板 --------------------
+var PANEL = "#07161a"
+var CARD = "#0a2126"
+var EDGE = "#153a3f"
+var EDGE_HI = "#2f7f7f"
+var BIO = "#46f0a8"
+var CYAN = "#63d9ff"
+var AMBER = "#ffc76b"
+var RED = "#ff6b7f"
+var TXT = "#ecf7f5"
+var TXT_DIM = "#6f8f92"
+var TXT_SOFT = "#a9c6c6"
+var DISH_FILL = "#051013"
+var DISH_LIQ = "#08201d"
+var GOLD = "#ffcb72"
+var BR_C = [[70, 240, 168], [99, 217, 255], [255, 199, 107]]
+var VIRUS_C = [255, 107, 127]
+var VIRUS_HEX = "#ff6b7f"
+
+# -------------------- 经济 --------------------
+var GOAL = 6000000.0
+var CLICK_BASE = 8.0
+var AUTO_BASE = 4.0
+var RISK_MAX = 100.0
+
+# -------------------- 科技树数据 --------------------
+var T_NAME = ["培养皿", "培养机", "发酵罐", "诊所渠道", "冷链物流", "跨境并表", "法务顾问", "舆情公关", "政府关系"]
+var T_BR = [0, 0, 0, 1, 1, 1, 2, 2, 2]
+var T_TIER = [0, 1, 2, 0, 1, 2, 0, 1, 2]
+var T_COST = [12000, 34000, 90000, 14000, 50000, 120000, 18000, 50000, 125000]
+var T_GATE = [0.0, 0.0, 120000.0, 0.0, 0.0, 600000.0, 0.0, 0.0, 400000.0]
+var T_EFF = ["点击培养 +6 菌株", "自动产出 +6 菌株 / 秒", "点击 +10、自动 +8 菌株 / 秒", "市场收入 +15%", "市场收入再 +20%", "市场收入再 +35%", "警戒增幅 -18%", "警戒增幅 -22%，警戒自降 +1.2 / 秒", "警戒增幅 -26%，警戒自降 +2.0 / 秒"]
+var T_ROM = ["Ⅰ", "Ⅱ", "Ⅲ"]
+var BR_NAME = ["生产", "商业", "合规"]
+
+# -------------------- 进化链 --------------------
+var ST_NAME = ["芽孢", "双球菌", "变异杆菌", "耐药菌", "嵌合体", "X-13 病毒"]
+var ST_RANK = ["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ", "Ⅵ"]
+var ST_MULT = [1.0, 1.5, 2.2, 3.2, 4.6, 6.5]
+var ST_INC = [1.0, 1.15, 1.3, 1.5, 1.75, 2.2]
+var ST_RISK = [1.0, 1.02, 1.05, 1.08, 1.12, 1.32]
+var ST_TIP = ["单细胞菌株，稳定好养", "分裂更快，市场接受度高", "基因重排，产量猛增", "抗药性出现，监管开始盯你", "多段基因嵌合，订单暴涨", "致死的神秘病毒，谁都挡不住"]
+var EV_NEED = [40.0, 150.0, 420.0, 1000.0, 2000.0]
+var EV_COST = [10000, 35000, 100000, 240000, 560000]
+var EV_RISK = [2.0, 3.0, 5.0, 7.0, 10.0]
+
+# -------------------- 市场 --------------------
+var M_NAME = ["社区诊所", "城市三甲", "跨境冷链", "病毒空投"]
+var M_STRAIN = [12, 30, 70, 150]
+var M_INC = [9000, 30000, 78000, 260000]
+var M_RISK = [3.2, 5.5, 11.0, 30.0]
+var M_UNLOCK = [0.0, 50000.0, 180000.0, 1200000.0]
+
+# -------------------- 事件 --------------------
+var E_TITLE = ["监管抽检", "实习生感染", "风投约见", "媒体爆料", "订单暴涨"]
+var E_DESC = ["药监局突击检查，生物安全档案被要求当场核对。", "一名实习生出现高热，可能与培养舱气溶胶有关。", "一家风投想看看你的管线，会议室就在楼下。", "有记者拿到了内部邮件，正在写曝光稿。", "大客户临时追加订单，产线已经满负荷。"]
+var E_LB = [["配合检查", "塞红包"], ["送医隔离", "内部消化"], ["开放数据", "婉拒见面"], ["付封口费", "暂不回应"], ["加班扩产", "按量交付"]]
+var E_DT = [["-15% 资金 · -10 警戒", "+6 警戒"], ["-8% 资金 · -4 警戒", "+12 警戒"], ["+18% 资金 · +8 警戒", "无变化"], ["-12% 资金 · -14 警戒", "+16 警戒"], ["+25% 菌株 · +10 警戒", "+12% 资金"]]
+var E_EF = [[[-0.15, -10.0, 0.0], [0.0, 6.0, 0.0]], [[-0.08, -4.0, 0.0], [0.0, 12.0, 0.0]], [[0.18, 8.0, 0.0], [0.0, 0.0, 0.0]], [[-0.12, -14.0, 0.0], [0.0, 16.0, 0.0]], [[0.0, 10.0, 0.25], [0.12, 0.0, 0.0]]]
+var EV_TIME = 12.0
+
+var pal_bio = []
+var pal_cyan = []
+var pal_amber = []
+var pal_red = []
+
+# -------------------- 状态 --------------------
+var rs = 20261130
+var frame = 0
+var state = "title"
+var stage = 0
+var strain = 0.0
+var money = 0.0
+var revenue = 0.0
+var risk = 0.0
+var clicks = 0
+var launches = 0
+var run_time = 0.0
+var best_money = 0.0
+var t0 = 0
+var t1 = 0
+var t2 = 0
+var t3 = 0
+var t4 = 0
+var t5 = 0
+var t6 = 0
+var t7 = 0
+var t8 = 0
+
+var banner_left = 0
+var banner_vis = true
+var banner_txt = ""
+var end_on = false
+var end_kind = ""
+var dots = []
+var spikes = []
+var parts = []
+var floats = []
+var hud = {}
+var hud_sig = ""
+var hud_slow = ""
+var node_out = []
+var node_cost = []
+var node_name = []
+var node_rom = []
+var node_acc = []
+var mk_out = []
+var mk_inc = []
+var mk_lock = []
+var mk_det = []
+var mk_gauge = []
+var title_on = false
+var hover = ""
+var hover_node = -1
+
+var holding = false
+var hold_t = 0.0
+var ev_on = false
+var freeze = false
+var ev_id = 0
+var ev_left = 0.0
+var ev_cool = 22.0
+var ev_box = []
+var flash_left = 0
+
+var shot_mode = false
+var demo_mode = false
+var perf_mode = false
+var fps2_mode = false
+var view_mode = ""
+var smoke = false
+var probe_mode = false
+var perf_sum = 0.0
+var perf_frames = 0
+var last_frame_t = 0.0
+var real_sum = 0.0
+var real_n = 0
+var root = none
+var cv = none
+
+
+# ==================== 基础工具 ====================
+
+def rnd()
+    global set rs = (rs * 1103515245 + 12345) % 2147483648
+    return rs / 2147483648.0
+
+def dabs(v)
+    if v < 0.0
+        return 0.0 - v
+    return v
+
+def clamp(v, lo, hi)
+    if v < lo
+        return lo
+    if v > hi
+        return hi
+    return v
+
+def cosd(a)
+    return math.cos(a * math.pi / 180.0)
+
+def sind(a)
+    return math.sin(a * math.pi / 180.0)
+
+def paint(c)
+    return rgb(round(c[0]), round(c[1]), round(c[2]))
+
+def mixc(a, b, t)
+    var tt = clamp(t, 0.0, 1.0)
+    return [round(a[0] + (b[0] - a[0]) * tt), round(a[1] + (b[1] - a[1]) * tt), round(a[2] + (b[2] - a[2]) * tt)]
+
+def make_ramp(a, b, n)
+    var out = []
+    var i = 0
+    while i < n
+        out.append(paint(mixc(a, b, i / (n - 1.0))))
+        i = i + 1
+    return out
+
+def q(k, n)
+    var i = round(k * (n - 1))
+    if i < 0
+        i = 0
+    if i > n - 1
+        i = n - 1
+    return i
+
+def str2(v)
+    return to_str(round(v * 10.0) / 10.0)
+
+def wan(v)
+    if v >= 10000.0
+        var w = round(v / 1000.0) / 10.0
+        var wi = round(w)
+        if dabs(w - wi) < 0.05
+            return to_str(wi) + "万"
+        return to_str(w) + "万"
+    return to_str(round(v))
+
+def rbox(x0, y0, x1, y1, r, fill, edge, tag)
+    if fill != ""
+        cv.create_rectangle(x0 + r, y0, x1 - r, y1, "-fill", fill, "-outline", "", "-tags", tag)
+        cv.create_rectangle(x0, y0 + r, x1, y1 - r, "-fill", fill, "-outline", "", "-tags", tag)
+        cv.create_arc(x0, y0, x0 + 2 * r, y0 + 2 * r, "-start", 90, "-extent", 90, "-style", "pieslice", "-fill", fill, "-outline", fill, "-tags", tag)
+        cv.create_arc(x1 - 2 * r, y0, x1, y0 + 2 * r, "-start", 0, "-extent", 90, "-style", "pieslice", "-fill", fill, "-outline", fill, "-tags", tag)
+        cv.create_arc(x0, y1 - 2 * r, x0 + 2 * r, y1, "-start", 180, "-extent", 90, "-style", "pieslice", "-fill", fill, "-outline", fill, "-tags", tag)
+        cv.create_arc(x1 - 2 * r, y1 - 2 * r, x1, y1, "-start", 270, "-extent", 90, "-style", "pieslice", "-fill", fill, "-outline", fill, "-tags", tag)
+    if edge != ""
+        cv.create_line(x0 + r, y0, x1 - r, y0, "-fill", edge, "-width", 1, "-tags", tag)
+        cv.create_line(x0 + r, y1, x1 - r, y1, "-fill", edge, "-width", 1, "-tags", tag)
+        cv.create_line(x0, y0 + r, x0, y1 - r, "-fill", edge, "-width", 1, "-tags", tag)
+        cv.create_line(x1, y0 + r, x1, y1 - r, "-fill", edge, "-width", 1, "-tags", tag)
+        cv.create_arc(x0, y0, x0 + 2 * r, y0 + 2 * r, "-start", 90, "-extent", 90, "-style", "arc", "-outline", edge, "-tags", tag)
+        cv.create_arc(x1 - 2 * r, y0, x1, y0 + 2 * r, "-start", 0, "-extent", 90, "-style", "arc", "-outline", edge, "-tags", tag)
+        cv.create_arc(x0, y1 - 2 * r, x0 + 2 * r, y1, "-start", 180, "-extent", 90, "-style", "arc", "-outline", edge, "-tags", tag)
+        cv.create_arc(x1 - 2 * r, y1 - 2 * r, x1, y1, "-start", 270, "-extent", 90, "-style", "arc", "-outline", edge, "-tags", tag)
+
+def txt_item(x, y, s, color, size, anchor, tag)
+    return cv.create_text(x, y, "-anchor", anchor, "-text", s, "-fill", color, "-font", "SimHei -" + to_str(size), "-tags", tag)
+
+
+# ==================== 科技树 ====================
+
+def tget(i)
+    if i == 0
+        return t0
+    if i == 1
+        return t1
+    if i == 2
+        return t2
+    if i == 3
+        return t3
+    if i == 4
+        return t4
+    if i == 5
+        return t5
+    if i == 6
+        return t6
+    if i == 7
+        return t7
+    return t8
+
+def tset(i, v)
+    if i == 0
+        global set t0 = v
+    elif i == 1
+        global set t1 = v
+    elif i == 2
+        global set t2 = v
+    elif i == 3
+        global set t3 = v
+    elif i == 4
+        global set t4 = v
+    elif i == 5
+        global set t5 = v
+    elif i == 6
+        global set t6 = v
+    elif i == 7
+        global set t7 = v
+    else
+        global set t8 = v
+
+def tcount()
+    var n = 0
+    var i = 0
+    while i < 9
+        if tget(i) > 0
+            n = n + 1
+        i = i + 1
+    return n
+
+def tech_open(i)
+    if T_TIER[i] > 0
+        if tget(i - 1) <= 0
+            return false
+    if revenue < T_GATE[i]
+        return false
+    return true
+
+def tech_req_text(i)
+    var s = "费用 ¥" + wan(T_COST[i])
+    if T_TIER[i] > 0 and tget(i - 1) <= 0
+        s = s + "　前置：" + T_NAME[i - 1]
+    if revenue < T_GATE[i]
+        s = s + "　营收达 ¥" + wan(T_GATE[i])
+    return s
+
+def node_x(i)
+    return NX0 + T_BR[i] * NXSTEP
+
+def node_y(i)
+    return NY0 + T_TIER[i] * NYSTEP
+
+def click_amt()
+    var v = CLICK_BASE
+    if t0 > 0
+        v = v + 6.0
+    if t2 > 0
+        v = v + 10.0
+    return round(v * ST_MULT[stage])
+
+def auto_rate()
+    var v = AUTO_BASE
+    if t1 > 0
+        v = v + 6.0
+    if t2 > 0
+        v = v + 8.0
+    return v * ST_MULT[stage]
+
+def income_mult()
+    var v = 1.0
+    if t3 > 0
+        v = v + 0.15
+    if t4 > 0
+        v = v + 0.20
+    if t5 > 0
+        v = v + 0.35
+    return v * ST_INC[stage]
+
+def risk_mult()
+    var v = 1.0
+    if t6 > 0
+        v = v - 0.18
+    if t7 > 0
+        v = v - 0.22
+    if t8 > 0
+        v = v - 0.26
+    if v < 0.2
+        v = 0.2
+    return v * ST_RISK[stage]
+
+def risk_drain()
+    var v = 0.0
+    if t7 > 0
+        v = v + 1.2
+    if t8 > 0
+        v = v + 2.0
+    return v
+
+def mk_unlocked(i)
+    if i == 3
+        return stage >= 5 and revenue >= M_UNLOCK[3]
+    return revenue >= M_UNLOCK[i]
+
+def mk_value(i)
+    return round(M_INC[i] * income_mult())
+
+def tech_state(i)
+    if tget(i) > 0
+        return 0
+    if not tech_open(i)
+        return 3
+    if money < T_COST[i]
+        return 2
+    return 1
+
+def br_color(i, dim)
+    var c = BR_C[T_BR[i]]
+    if dim < 0.0
+        return paint(mixc(c, [8, 26, 28], 0.0 - dim))
+    return paint(c)
+
+
+# ==================== 进化 ====================
+
+def can_evolve()
+    if stage >= 5
+        return false
+    if strain < EV_NEED[stage]
+        return false
+    if money < EV_COST[stage]
+        return false
+    return true
+
+def ev_btn_state()
+    # 0 可进化 / 1 菌株或资金不足 / 2 已是最终形态
+    if stage >= 5
+        return 2
+    if can_evolve()
+        return 0
+    return 1
+
+def do_evolve()
+    if stage >= 5
+        add_float(DCX, 700, "已是最终形态", TXT_DIM)
+        return
+    if not can_evolve()
+        add_float(DCX, 700, "菌株或资金不足", RED)
+        return
+    global set strain = strain - EV_NEED[stage]
+    global set money = money - EV_COST[stage]
+    global set risk = risk + EV_RISK[stage]
+    global set stage = stage + 1
+    global set flash_left = 8
+    if cv != none
+        cv.delete("flash")
+        cv.create_rectangle(0, 0, W, H, "-fill", "#d8fff0", "-outline", "", "-stipple", "gray25", "-tags", "flash")
+        burst(DCX, DCY, 26, 0)
+        burst(DCX, DCY, 16, 1)
+    show_banner("进化成功 · " + ST_NAME[stage], 96)
+    global set hud_slow = ""
+
+
+# ==================== 特效 ====================
+
+def add_float(x, y, s, color)
+    if cv == none
+        return
+    if len(floats) > 14
+        return
+    var f = {"x": x, "y": y, "ttl": 44, "s": s, "c": color}
+    f["h"] = cv.create_text(x, y, "-anchor", "c", "-text", s, "-fill", color, "-font", "SimHei -19 bold")
+    floats.append(f)
+
+def burst(x, y, n, ci)
+    if cv == none
+        return
+    var i = 0
+    while i < n
+        var sp = 50.0 + rnd() * 250.0
+        var ang = rnd() * 360.0
+        var r = 1.4 + rnd() * 2.2
+        var p = {"x": x, "y": y, "vx": sp * cosd(ang), "vy": sp * sind(ang) - 80.0, "ttl": 14 + round(rnd() * 16), "r": r, "ci": ci}
+        var c = pal_bio[7]
+        if ci == 1
+            c = pal_cyan[7]
+        if ci == 2
+            c = pal_red[7]
+        p["h"] = cv.create_oval(x - r, y - r, x + r, y + r, "-fill", c, "-outline", "")
+        parts.append(p)
+        i = i + 1
+
+def step_fx(dt)
+    if cv == none
+        return
+    if flash_left > 0
+        global set flash_left = flash_left - 1
+        if flash_left <= 0
+            cv.delete("flash")
+    if len(parts) == 0 and len(floats) == 0
+        return
+    var i = 0
+    while i < len(parts)
+        var p = parts[i]
+        p["x"] = p["x"] + p["vx"] * dt
+        p["y"] = p["y"] + p["vy"] * dt
+        p["vy"] = p["vy"] + 190.0 * dt
+        p["ttl"] = p["ttl"] - 1
+        cv.coords(p["h"], p["x"] - p["r"], p["y"] - p["r"], p["x"] + p["r"], p["y"] + p["r"])
+        if p["ci"] == 1
+            cv.itemconfig(p["h"], {"fill": pal_cyan[q(p["ttl"] / 30.0 * 0.7, 16)]})
+        elif p["ci"] == 2
+            cv.itemconfig(p["h"], {"fill": pal_red[q(p["ttl"] / 30.0 * 0.7, 16)]})
+        else
+            cv.itemconfig(p["h"], {"fill": pal_bio[q(p["ttl"] / 30.0 * 0.7, 16)]})
+        i = i + 1
+    var keep = []
+    i = 0
+    while i < len(parts)
+        var p2 = parts[i]
+        if p2["ttl"] > 0 and p2["y"] < H
+            keep.append(p2)
+        else
+            cv.delete(p2["h"])
+        i = i + 1
+    global set parts = keep
+    i = 0
+    while i < len(floats)
+        var f = floats[i]
+        f["y"] = f["y"] - 1.5
+        f["ttl"] = f["ttl"] - 1
+        cv.coords(f["h"], f["x"], f["y"])
+        i = i + 1
+    keep = []
+    i = 0
+    while i < len(floats)
+        var f2 = floats[i]
+        if f2["ttl"] > 0
+            keep.append(f2)
+        else
+            cv.delete(f2["h"])
+        i = i + 1
+    global set floats = keep
+
+def clear_fx()
+    if cv != none
+        var i = 0
+        while i < len(parts)
+            cv.delete(parts[i]["h"])
+            i = i + 1
+        i = 0
+        while i < len(floats)
+            cv.delete(floats[i]["h"])
+            i = i + 1
+        cv.delete("flash")
+        cv.delete("evui")
+    global set parts = []
+    global set floats = []
+    global set flash_left = 0
+    global set ev_on = false
+
+def show_banner(s, life)
+    global set banner_txt = s
+    global set banner_left = life
+    if cv == none
+        return
+    global set banner_vis = true
+    cv.delete("toast")
+    var tw = 30 * len(s) + 56
+    rbox(W / 2 - tw / 2, 48, W / 2 + tw / 2, 98, 14, "#0d2429", "#3a7f78", "toast")
+    cv.create_text(W / 2, 74, "-text", s, "-fill", GOLD, "-font", "SimHei -22", "-tags", "toast")
+
+
+# ==================== 经济动作 ====================
+
+def do_click(x, y, n)
+    var gain = click_amt()
+    var crit = false
+    if rnd() < 0.12
+        gain = gain * 2.0
+        crit = true
+    global set strain = strain + gain
+    global set clicks = clicks + 1
+    if len(floats) < 10
+        if crit
+            add_float(x, y - 34, "暴击 +" + str2(gain), GOLD)
+        else
+            add_float(x, y - 34, "+" + str2(gain) + " 菌株", BIO)
+    burst(x, y, n, 0)
+
+def try_tech(i)
+    var nx = node_x(i)
+    var ny = node_y(i)
+    var st = tech_state(i)
+    if st == 0
+        add_float(nx, ny - 22, "已解锁", TXT_DIM)
+        return
+    if st == 3
+        add_float(nx, ny - 22, "前置未满足", RED)
+        return
+    if st == 2
+        add_float(nx, ny - 22, "资金不足", RED)
+        return
+    global set money = money - T_COST[i]
+    tset(i, 1)
+    add_float(nx, ny - 22, "科技点亮", GOLD)
+    burst(nx, ny, 12, 1)
+    show_banner("科技点亮 · " + T_NAME[i], 84)
+    global set hud_slow = ""
+
+def try_launch(i)
+    var cy = MKY0 + i * (MKCARD + MKGAP) + 82
+    if not mk_unlocked(i)
+        add_float(RX0 + 230, cy, "未解锁", RED)
+        return
+    if strain < M_STRAIN[i]
+        add_float(RX0 + 230, cy, "菌株不足", RED)
+        return
+    global set strain = strain - M_STRAIN[i]
+    var inc = mk_value(i)
+    global set money = money + inc
+    global set revenue = revenue + inc
+    global set launches = launches + 1
+    global set risk = risk + M_RISK[i] * risk_mult()
+    if money > best_money
+        global set best_money = money
+    add_float(RX0 + 230, cy, "+¥" + wan(inc), GOLD)
+    burst(MKX0 + 120, cy, 12, 1)
+    if risk >= RISK_MAX
+        global set risk = RISK_MAX
+        global set state = "lose"
+        apply_end("lose")
+
+
+# ==================== 事件 ====================
+
+def open_event(i)
+    if cv == none
+        return
+    global set ev_on = true
+    global set ev_id = i
+    global set ev_left = EV_TIME
+    draw_event()
+
+def draw_event()
+    cv.delete("evui")
+    var x0 = EVX0
+    var x1 = EVX1
+    rbox(x0, EVY0, x1, EVY1, 16, "#0b2227", "#3f8f86", "evui")
+    cv.create_line(x0 + 40, EVY0 + 34, x1 - 40, EVY0 + 34, "-fill", "#2f6f68", "-width", 1, "-tags", "evui")
+    cv.create_text(x0 + 34, EVY0 + 64, "-anchor", "w", "-text", "突发 · " + E_TITLE[ev_id], "-fill", GOLD, "-font", "SimHei -20 bold", "-tags", "evui")
+    var et = cv.create_text(x0 + 34, EVY0 + 96, "-anchor", "w", "-text", E_DESC[ev_id], "-fill", TXT_SOFT, "-font", "SimHei -13", "-tags", "evui")
+    cv.itemconfig(et, {"width": 462})
+    cv.create_rectangle(x0 + 34, EVY1 - 96, x1 - 34, EVY1 - 92, "-fill", "#0a1e20", "-outline", "#123436", "-width", 1, "-tags", "evui")
+    hud["evbar"] = cv.create_rectangle(x0 + 35, EVY1 - 95, x1 - 35, EVY1 - 93, "-fill", AMBER, "-outline", "", "-tags", "evui")
+    var bw = (x1 - x0 - 34 - 34 - 20) / 2.0
+    global set ev_box = []
+    var k = 0
+    while k < 2
+        var bx0 = x0 + 34 + k * (bw + 20)
+        var bx1 = bx0 + bw
+        rbox(bx0, EBTN_Y0, bx1, EBTN_Y1, 10, "#0e2a2f", "#3a7f78", "evui")
+        cv.create_text((bx0 + bx1) / 2.0, EBTN_Y0 + 18, "-text", E_LB[ev_id][k], "-fill", TXT, "-font", "SimHei -15", "-tags", "evui")
+        cv.create_text((bx0 + bx1) / 2.0, EBTN_Y0 + 40, "-text", E_DT[ev_id][k], "-fill", TXT_DIM, "-font", "SimHei -11", "-tags", "evui")
+        ev_box.append([bx0, EBTN_Y0, bx1, EBTN_Y1])
+        k = k + 1
+
+def close_event(choice)
+    if not ev_on
+        return
+    var ef = E_EF[ev_id][choice]
+    var mp = ef[0]
+    var rd = ef[1]
+    var sp = ef[2]
+    if mp != 0.0
+        global set money = round(money * (1.0 + mp))
+    if mp > 0.0
+        global set revenue = round(revenue * (1.0 + mp))
+    if sp > 0.0
+        global set strain = strain * (1.0 + sp)
+    global set risk = clamp(risk + rd, 0.0, RISK_MAX)
+    add_float((EVX0 + EVX1) / 2.0, EVY0 - 20, E_LB[ev_id][choice] + " · " + E_DT[ev_id][choice], GOLD)
+    global set ev_on = false
+    global set ev_cool = 18.0 + rnd() * 10.0
+    if cv != none
+        cv.delete("evui")
+    global set hud_slow = ""
+    if risk >= RISK_MAX and state == "play"
+        global set state = "lose"
+        apply_end("lose")
+
+def update_ev()
+    if cv == none or not ev_on
+        return
+    if hud["evbar"] != 0
+        var pr = clamp(ev_left / EV_TIME, 0.0, 1.0)
+        var bx0 = EVX0 + 35
+        var bx1 = EVX1 - 35
+        cv.coords(hud["evbar"], bx0, EVY1 - 95, bx0 + (bx1 - bx0) * pr, EVY1 - 93)
+
+
+# ==================== 场景 ====================
+
+def build_scene()
+    cv.delete("all")
+    global set hud = {}
+    global set node_out = []
+    global set node_cost = []
+    global set node_name = []
+    global set node_rom = []
+    global set node_acc = []
+    global set mk_out = []
+    global set mk_inc = []
+    global set mk_lock = []
+    global set mk_det = []
+    global set mk_gauge = []
+    global set hud_sig = ""
+    global set hud_slow = ""
+    global set title_on = false
+    global set end_on = false
+    global set hover = ""
+    global set hover_node = -1
+    global set ev_on = false
+    var cols = make_ramp([4, 9, 12], [10, 31, 36], 44)
+    var bh = H / 44.0
+    var i = 0
+    while i < 44
+        cv.create_rectangle(0, i * bh - 1, W, (i + 1) * bh + 1, "-fill", cols[i], "-outline", "")
+        i = i + 1
+    hud["vign"] = cv.create_rectangle(3, 3, W - 3, H - 3, "-fill", "", "-outline", "", "-width", 4)
+    cv.itemconfig(hud["vign"], {"state": "hidden"})
+    # 顶部
+    rbox(36, HD_Y0, 1404, HD_Y1, 18, PANEL, EDGE, "")
+    cv.create_line(56, HD_Y1, 1384, HD_Y1, "-fill", "#102a2d", "-width", 1)
+    txt_item(70, 56, "生化公司", TXT, 34, "w", "")
+    txt_item(70, 94, "HELIX BIO · 菌株工坊", TXT_DIM, 12, "w", "")
+    hud["day"] = txt_item(252, 94, "第 1 天", "#4e6b6e", 12, "w", "")
+    txt_item(430, 50, "资金", TXT_DIM, 13, "w", "")
+    hud["money"] = txt_item(430, 86, "¥0", TXT, 27, "w", "")
+    txt_item(720, 50, "累计营收", TXT_DIM, 13, "w", "")
+    hud["rev"] = txt_item(720, 86, "¥0", CYAN, 27, "w", "")
+    txt_item(1000, 50, "监管警戒", TXT_DIM, 13, "w", "")
+    cv.create_rectangle(1000, 78, 1332, 92, "-fill", "#0a1e20", "-outline", EDGE, "-width", 1)
+    hud["riskfill"] = cv.create_rectangle(1001, 79, 1001, 91, "-fill", BIO, "-outline", "")
+    hud["riskpct"] = txt_item(1350, 85, "0%", TXT_SOFT, 15, "w", "")
+    hud["drain"] = txt_item(1000, 108, "", "#5f8a86", 12, "w", "")
+    # 左：培养舱
+    rbox(LX0, PY0, LX1, PY1, 20, PANEL, EDGE, "")
+    txt_item(62, 168, "培养舱", TXT, 20, "w", "")
+    txt_item(134, 169, "CULTURE", TXT_DIM, 12, "w", "")
+    hud["stagechip"] = txt_item(448, 169, "芽孢 Ⅰ", BIO, 13, "e", "")
+    cv.create_oval(DCX - DR - 18, DCY - DR - 18, DCX + DR + 18, DCY + DR + 18, "-fill", "#030a0c", "-outline", "")
+    global set spikes = []
+    i = 0
+    while i < 18
+        var sa = i * 20.0
+        var r0 = DR + 4
+        var r1 = DR + 15
+        var sl = cv.create_line(DCX + r0 * cosd(sa), DCY + r0 * sind(sa), DCX + r1 * cosd(sa), DCY + r1 * sind(sa), "-fill", "#0d2b2a", "-width", 2)
+        spikes.append(sl)
+        i = i + 1
+    hud["dishglow"] = cv.create_oval(DCX - DR - 7, DCY - DR - 7, DCX + DR + 7, DCY + DR + 7, "-outline", BIO, "-width", 2)
+    cv.create_oval(DCX - DR, DCY - DR, DCX + DR, DCY + DR, "-fill", DISH_FILL, "-outline", EDGE_HI, "-width", 1)
+    cv.create_oval(DCX - DR + 12, DCY - DR + 12, DCX + DR - 12, DCY + DR - 12, "-fill", DISH_LIQ, "-outline", "#0f2c2c", "-width", 1)
+    cv.create_line(DCX - DR + 8, DCY, DCX + DR - 8, DCY, "-fill", "#0e2f2c", "-width", 1)
+    cv.create_line(DCX, DCY - DR + 8, DCX, DCY + DR - 8, "-fill", "#0e2f2c", "-width", 1)
+    var k = 0
+    while k < 4
+        var rr = 30 + k * 22
+        cv.create_oval(DCX - rr, DCY - rr, DCX + rr, DCY + rr, "-outline", "#0d2b2a", "-width", 1)
+        k = k + 1
+    hud["strain"] = txt_item(DCX, 542, "0.0", BIO, 40, "c", "")
+    hud["stname"] = txt_item(DCX, 574, "菌株 STRAIN · 芽孢 Ⅰ", TXT_DIM, 12, "c", "")
+    hud["auto"] = txt_item(DCX, 600, "自动 +4.0 / 秒", TXT_SOFT, 14, "c", "")
+    hud["clickamt"] = txt_item(DCX, 620, "点击 +8.0", TXT_SOFT, 14, "c", "")
+    rbox(58, 636, 250, 666, 8, "#08211f", EDGE, "")
+    rbox(264, 636, 452, 666, 8, "#08211f", EDGE, "")
+    hud["incmult"] = txt_item(154, 651, "收入 ×1.0", BIO, 12, "c", "")
+    hud["riskmult"] = txt_item(358, 651, "警戒 ×1.0", AMBER, 12, "c", "")
+    cv.create_line(58, 682, 448, 682, "-fill", "#102a2d", "-width", 1)
+    txt_item(60, 698, "诱导进化", TXT, 14, "w", "")
+    hud["evlabel"] = txt_item(448, 698, "EVOLVE Ⅰ → Ⅱ", TXT_DIM, 11, "e", "")
+    cv.create_rectangle(60, 710, 448, 718, "-fill", "#0a1e20", "-outline", EDGE, "-width", 1)
+    hud["evfill"] = cv.create_rectangle(61, 711, 61, 717, "-fill", AMBER, "-outline", "")
+    rbox(60, 726, 448, 772, 10, "#0b2126", "", "")
+    hud["evbtn"] = cv.create_rectangle(60, 726, 448, 772, "-fill", "", "-outline", "", "-width", 1)
+    hud["evname"] = txt_item(66, 740, "→ 双球菌", TXT, 15, "w", "")
+    hud["evreq"] = txt_item(66, 760, "菌株 40 / 40 · ¥1万", TXT_DIM, 11, "w", "")
+    hud["evstate"] = txt_item(442, 760, "待满足", TXT_DIM, 11, "e", "")
+    txt_item(DCX, 790, "按住舱体连续培养菌株", TXT_DIM, 12, "c", "")
+    # 中：科技树
+    rbox(MX0, PY0, MX1, PY1, 20, PANEL, EDGE, "")
+    txt_item(512, 170, "科技树", TXT, 20, "w", "")
+    txt_item(578, 171, "TECH TREE", TXT_DIM, 12, "w", "")
+    hud["techcnt"] = txt_item(832, 171, "0 / 9", TXT_DIM, 12, "e", "")
+    k = 0
+    while k < 3
+        var bx = NX0 + k * NXSTEP
+        txt_item(bx, 200, BR_NAME[k], paint(mixc(BR_C[k], [225, 240, 238], 0.35)), 15, "c", "")
+        k = k + 1
+    i = 0
+    while i < 3
+        var ci = i * 3
+        var cx = node_x(ci)
+        cv.create_line(cx, node_y(ci) + NH + 5, cx, node_y(ci + 1) - NH - 5, "-fill", "#173d3d", "-width", 2)
+        cv.create_line(cx - 24, node_y(ci) + NH + 5, cx + 24, node_y(ci) + NH + 5, "-fill", "#173d3d", "-width", 2)
+        cv.create_line(cx - 24, node_y(ci + 2) - NH - 5, cx + 24, node_y(ci + 2) - NH - 5, "-fill", "#173d3d", "-width", 2)
+        i = i + 1
+    i = 0
+    while i < 9
+        var nx = node_x(i)
+        var ny = node_y(i)
+        rbox(nx - NW, ny - NH, nx + NW, ny + NH, 9, CARD, "", "")
+        node_acc.append(cv.create_rectangle(nx - 18, ny - NH + 5, nx + 18, ny - NH + 7, "-fill", br_color(i, -0.5), "-outline", ""))
+        node_out.append(cv.create_rectangle(nx - NW, ny - NH, nx + NW, ny + NH, "-outline", EDGE, "-fill", "", "-width", 1))
+        node_name.append(txt_item(nx, ny - 6, T_NAME[i], TXT, 15, "c", ""))
+        node_cost.append(txt_item(nx, ny + 16, "¥" + wan(T_COST[i]), AMBER, 12, "c", ""))
+        node_rom.append(txt_item(nx + NW - 12, ny - NH + 13, T_ROM[T_TIER[i]], TXT_DIM, 9, "c", ""))
+        i = i + 1
+    rbox(508, 636, 836, 788, 12, "#061417", "#123334", "")
+    hud["det_name"] = txt_item(524, 658, "把鼠标移到节点上查看效果", TXT_DIM, 16, "w", "")
+    hud["det_eff"] = txt_item(524, 688, "生产 / 商业 / 合规 三条分支，各自 Ⅲ 级", TXT_SOFT, 12, "w", "")
+    cv.itemconfig(hud["det_eff"], {"width": 292})
+    hud["det_sum"] = txt_item(524, 726, "", "#6f8f92", 11, "w", "")
+    cv.itemconfig(hud["det_sum"], {"width": 292})
+    hud["det_req"] = txt_item(524, 766, "", "#7fa6a4", 12, "w", "")
+    # 右：市场
+    rbox(RX0, PY0, RX1, PY1, 20, PANEL, EDGE, "")
+    txt_item(900, 170, "市场部", TXT, 20, "w", "")
+    txt_item(972, 171, "MARKET", TXT_DIM, 12, "w", "")
+    i = 0
+    while i < 4
+        var my = MKY0 + i * (MKCARD + MKGAP)
+        rbox(MKX0, my, MKX1, my + MKCARD, 12, CARD, "", "")
+        var mo = cv.create_rectangle(MKX0, my, MKX1, my + MKCARD, "-outline", EDGE, "-fill", "", "-width", 1)
+        mk_out.append(mo)
+        var ac = VIRUS_C
+        if i < 3
+            ac = BR_C[i]
+        cv.create_rectangle(MKX0 + 2, my + 20, MKX0 + 5, my + MKCARD - 20, "-fill", paint(mixc(ac, [235, 245, 240], 0.25)), "-outline", "")
+        txt_item(MKX0 + 22, my + 24, M_NAME[i], TXT, 18, "w", "")
+        var need = txt_item(MKX0 + 22, my + 50, "需要 " + to_str(M_STRAIN[i]) + " 菌株", TXT_SOFT, 12, "w", "")
+        cv.create_rectangle(MKX0 + 22, my + 62, MKX1 - 26, my + 66, "-fill", "#0a1e20", "-outline", "#123436", "-width", 1)
+        var gg = cv.create_rectangle(MKX0 + 23, my + 63, MKX0 + 23, my + 65, "-fill", BIO, "-outline", "")
+        mk_gauge.append(gg)
+        var inc = txt_item(MKX0 + 22, my + 90, "单次 +¥" + wan(mk_value(i)), AMBER, 16, "w", "")
+        var rk = txt_item(MKX0 + 22, my + 114, "警戒 +" + str2(M_RISK[i] * risk_mult()), RED, 11, "w", "")
+        var stt = txt_item(MKX1 - 24, my + 26, "", "#5d7a7c", 11, "e", "")
+        var det = [need, inc, rk, gg, stt]
+        mk_det.append(det)
+        var lks = "未解锁 · 累计营收 ¥" + wan(M_UNLOCK[i]) + " 后可投放"
+        if i == 3
+            lks = "未解锁 · 进化至 X-13 且营收 ¥" + wan(M_UNLOCK[i])
+        var lk = txt_item(MKX0 + 22, my + 90, lks, "#5d7a7c", 12, "w", "")
+        cv.itemconfig(lk, {"state": "hidden"})
+        mk_lock.append(lk)
+        mk_inc.append(inc)
+        i = i + 1
+    # 底部
+    rbox(36, 824, 1404, 884, 14, PANEL, EDGE, "")
+    hud["goallabel"] = txt_item(60, 854, "目标：营收 ¥" + wan(GOAL) + " 且 进化到 X-13", TXT_SOFT, 15, "w", "")
+    cv.create_rectangle(420, 846, 980, 862, "-fill", "#0a1e20", "-outline", EDGE, "-width", 1)
+    hud["goalfill"] = cv.create_rectangle(421, 847, 421, 861, "-fill", CYAN, "-outline", "")
+    hud["goalpct"] = txt_item(996, 854, "0%", TXT_SOFT, 15, "w", "")
+    txt_item(1380, 854, "1 / 2 / 3 / 4 投放　·　R 重开　·　Esc 退出", TXT_DIM, 12, "e", "")
+    # 细菌
+    global set dots = []
+    i = 0
+    while i < 20
+        var ang = rnd() * 360.0
+        var rr2 = 14.0 + rnd() * 80.0
+        var sz = 2.0 + rnd() * 3.0
+        var dd = {"a": ang, "r": rr2, "sp": 6.0 + rnd() * 26.0, "s": sz, "ph": rnd() * 6.0}
+        var col = pal_bio[q(0.35 + rnd() * 0.65, 16)]
+        if rnd() < 0.3
+            col = pal_cyan[q(0.4 + rnd() * 0.6, 16)]
+        dd["h"] = cv.create_oval(DCX - sz, DCY - sz, DCX + sz, DCY + sz, "-fill", col, "-outline", "")
+        dots.append(dd)
+        i = i + 1
+
+def draw_title()
+    global set title_on = true
+    cv.create_rectangle(0, 0, W, H, "-fill", "#02070a", "-outline", "", "-stipple", "gray75", "-tags", "tui")
+    rbox(276, 168, 1164, 720, 26, "#0a2126", "#255f5a", "tui")
+    cv.create_line(330, 179, 1110, 179, "-fill", "#2f8f7c", "-width", 2, "-tags", "tui")
+    txt_item(W / 2, 248, "生化公司", TXT, 70, "c", "tui")
+    txt_item(W / 2, 312, "把菌株进化成 X-13 神秘病毒，并在查封前做到 " + wan(GOAL) + " 营收", TXT_SOFT, 21, "c", "tui")
+    txt_item(W / 2, 354, "HELIX BIO · 芽孢 → 双球菌 → 变异杆菌 → 耐药菌 → 嵌合体 → X-13", "#8fd8b8", 14, "c", "tui")
+    txt_item(W / 2, 414, "①  按住左侧培养舱，持续产出菌株（有概率暴击）", TXT_SOFT, 18, "c", "tui")
+    txt_item(W / 2, 448, "②  攒够菌株与资金就「诱导进化」，形态越强、收入越高", TXT_SOFT, 18, "c", "tui")
+    txt_item(W / 2, 482, "③  投放市场换营收，点亮科技树提升产量与毛利", TXT_SOFT, 18, "c", "tui")
+    txt_item(W / 2, 516, "④  突发事件二选一：钱、菌株与监管警戒之间的取舍", TXT_SOFT, 18, "c", "tui")
+    txt_item(W / 2, 550, "⑤  警戒到 100% 会被查封；营收 ¥" + wan(GOAL) + " 且进化到 X-13 才上市", TXT_SOFT, 18, "c", "tui")
+    txt_item(W / 2, 626, "点击任意处开始经营", GOLD, 30, "c", "tui")
+    cv.tag_raise("tui")
+
+
+# ==================== 结算 / 重置 ====================
+
+def apply_end(kind)
+    global set end_on = true
+    global set end_kind = kind
+    if cv == none
+        return
+    cv.delete("endui")
+    cv.delete("toast")
+    global set banner_vis = false
+    global set banner_left = 0
+    cv.create_rectangle(0, 0, W, H, "-fill", "#02070a", "-outline", "", "-stipple", "gray75", "-tags", "endui")
+    rbox(330, 286, 1110, 706, 24, "#0a2126", "#255f5a", "endui")
+    cv.create_line(380, 298, 1060, 298, "-fill", "#2f8f7c", "-width", 2, "-tags", "endui")
+    if kind == "win"
+        if stage >= 5
+            txt_item(W / 2, 356, "X-13 完成上市", RED, 52, "c", "endui")
+            txt_item(W / 2, 410, "致死的神秘病毒扩散全球，没人拦得住你的管线", TXT_SOFT, 19, "c", "endui")
+        else
+            txt_item(W / 2, 362, "上市成功", BIO, 60, "c", "endui")
+            txt_item(W / 2, 414, "公司站稳了，监管也追不上你", TXT_SOFT, 20, "c", "endui")
+    else
+        txt_item(W / 2, 356, "公司被查封", RED, 58, "c", "endui")
+        txt_item(W / 2, 410, "警戒爆表，调查组接管了实验室", TXT_SOFT, 20, "c", "endui")
+    txt_item(W / 2, 462, "累计营收　¥" + wan(revenue), TXT, 26, "c", "endui")
+    txt_item(W / 2, 502, "最终形态　" + ST_NAME[stage] + " " + ST_RANK[stage] + "　·　进化 " + to_str(stage) + " 次", TXT_SOFT, 17, "c", "endui")
+    txt_item(W / 2, 534, "投放 " + to_str(launches) + " 次　·　培养 " + to_str(clicks) + " 次　·　用时 " + to_str(round(run_time)) + " 秒", TXT_SOFT, 17, "c", "endui")
+    txt_item(W / 2, 566, "科技树 " + to_str(tcount()) + " / 9　·　结束时警戒 " + str2(risk) + "%　·　峰值资金 ¥" + wan(best_money), TXT_DIM, 15, "c", "endui")
+    txt_item(W / 2, 646, "点击 / 按 R 再来一次　·　Esc 退出", GOLD, 24, "c", "endui")
+    cv.tag_raise("endui")
+
+def reset_econ()
+    clear_fx()
+    global set stage = 0
+    global set strain = 0.0
+    global set money = 0.0
+    global set revenue = 0.0
+    global set risk = 6.0
+    global set clicks = 0
+    global set launches = 0
+    global set run_time = 0.0
+    global set best_money = 0.0
+    global set t0 = 0
+    global set t1 = 0
+    global set t2 = 0
+    global set t3 = 0
+    global set t4 = 0
+    global set t5 = 0
+    global set t6 = 0
+    global set t7 = 0
+    global set t8 = 0
+    global set banner_left = 0
+    global set banner_vis = false
+    global set hud_sig = ""
+    global set hud_slow = ""
+    global set holding = false
+    global set hold_t = 0.0
+    global set ev_on = false
+    global set ev_left = 0.0
+    global set ev_cool = 22.0
+
+def enter_game()
+    global set state = "play"
+    global set title_on = false
+    global set end_on = false
+    cv.delete("tui")
+    cv.delete("endui")
+    reset_econ()
+    show_banner("第 1 天 · 实验室开张", 90)
+
+
+# ==================== 刷新 HUD ====================
+
+def node_visual(i)
+    var st = tech_state(i)
+    var edge = EDGE
+    var cost_col = AMBER
+    var name_col = TXT
+    var acc_dim = -0.45
+    if st == 0
+        edge = BIO
+        cost_col = BIO
+        acc_dim = 0.0
+    elif st == 1
+        edge = AMBER
+        acc_dim = -0.1
+    elif st == 2
+        edge = "#4a4234"
+        name_col = TXT_SOFT
+        cost_col = "#c79a58"
+        acc_dim = -0.6
+    else
+        edge = "#123032"
+        name_col = "#5b7476"
+        cost_col = "#44595c"
+        acc_dim = -0.75
+    cv.itemconfig(node_out[i], {"outline": edge})
+    cv.itemconfig(node_acc[i], {"fill": br_color(i, acc_dim)})
+    cv.itemconfig(node_name[i], {"fill": name_col})
+    cv.itemconfig(node_rom[i], {"fill": cost_col})
+    if st == 0
+        cv.itemconfig(node_cost[i], {"text": "已点亮", "fill": BIO})
+    else
+        cv.itemconfig(node_cost[i], {"text": "¥" + wan(T_COST[i]), "fill": cost_col})
+
+def sync_hud()
+    if cv == none
+        return
+    if banner_left <= 0 and banner_vis
+        cv.delete("toast")
+        global set banner_vis = false
+    var slow = to_str(tcount()) + "|" + to_str(hover_node) + "|" + str2(income_mult()) + "|" + str2(risk_mult()) + "|" + to_str(1 + round(run_time / 9.0)) + "|" + to_str(stage)
+    if slow != hud_slow
+        global set hud_slow = slow
+        cv.itemconfig(hud["auto"], {"text": "自动 +" + str2(auto_rate()) + " / 秒"})
+        cv.itemconfig(hud["clickamt"], {"text": "点击 +" + str2(click_amt())})
+        cv.itemconfig(hud["techcnt"], {"text": to_str(tcount()) + " / 9"})
+        cv.itemconfig(hud["incmult"], {"text": "收入 ×" + str2(income_mult())})
+        cv.itemconfig(hud["riskmult"], {"text": "警戒 ×" + str2(risk_mult())})
+        cv.itemconfig(hud["day"], {"text": "第 " + to_str(1 + round(run_time / 9.0)) + " 天"})
+        cv.itemconfig(hud["stagechip"], {"text": ST_NAME[stage] + " " + ST_RANK[stage]})
+        cv.itemconfig(hud["stname"], {"text": "菌株 STRAIN · " + ST_NAME[stage] + " " + ST_RANK[stage]})
+        var gtxt = "目标：营收 ¥" + wan(GOAL) + " 且 进化到 X-13"
+        if revenue >= GOAL and stage < 5
+            gtxt = "营收已达标 · 还差 " + to_str(5 - stage) + " 次进化到 X-13"
+        elif stage >= 5 and revenue < GOAL
+            gtxt = "X-13 已完成 · 还差营收 ¥" + wan(GOAL - revenue)
+        elif stage >= 5 and revenue >= GOAL
+            gtxt = "目标达成 · 上市"
+        cv.itemconfig(hud["goallabel"], {"text": gtxt})
+        if risk_drain() > 0.0
+            cv.itemconfig(hud["drain"], {"text": "公关止损 −" + str2(risk_drain()) + " / 秒"})
+        elif stage >= 5
+            cv.itemconfig(hud["drain"], {"text": "X-13 泄露中：警戒 +0.5 / 秒"})
+        else
+            cv.itemconfig(hud["drain"], {"text": "无公关，警戒只增不减"})
+        var k = 0
+        while k < 9
+            node_visual(k)
+            k = k + 1
+        k = 0
+        while k < 4
+            cv.itemconfig(mk_inc[k], {"text": "单次 +¥" + wan(mk_value(k))})
+            cv.itemconfig(mk_det[k][2], {"text": "警戒 +" + str2(M_RISK[k] * risk_mult())})
+            k = k + 1
+        cv.itemconfig(hud["det_sum"], {"text": "当前产出：点击 +" + str2(click_amt()) + " · 自动 " + str2(auto_rate()) + "/秒 · 收入 ×" + str2(income_mult()) + " · 警戒 ×" + str2(risk_mult())})
+        var sc = rgb(round(mixc([13, 43, 42], VIRUS_C, stage / 5.0 * 0.9)[0]), round(mixc([13, 43, 42], VIRUS_C, stage / 5.0 * 0.9)[1]), round(mixc([13, 43, 42], VIRUS_C, stage / 5.0 * 0.9)[2]))
+        var j = 0
+        while j < len(spikes)
+            cv.itemconfig(spikes[j], {"fill": sc})
+            j = j + 1
+        if hover_node >= 0
+            var idx = hover_node
+            var st2 = tech_state(idx)
+            var req = tech_req_text(idx)
+            var rc2 = TXT_DIM
+            if st2 == 0
+                req = "已点亮　·　" + T_EFF[idx]
+                rc2 = BIO
+            elif st2 == 1
+                rc2 = AMBER
+            elif st2 == 2
+                rc2 = "#9a7f52"
+            cv.itemconfig(hud["det_name"], {"text": T_NAME[idx] + "　" + T_ROM[T_TIER[idx]] + "　·　" + BR_NAME[T_BR[idx]] + "分支", "fill": TXT})
+            cv.itemconfig(hud["det_eff"], {"text": T_EFF[idx], "fill": TXT_SOFT})
+            cv.itemconfig(hud["det_req"], {"text": req, "fill": rc2})
+        else
+            cv.itemconfig(hud["det_name"], {"text": "把鼠标移到节点上查看效果", "fill": TXT_DIM})
+            cv.itemconfig(hud["det_eff"], {"text": "生产 / 商业 / 合规 三条分支，各自 Ⅲ 级", "fill": TXT_SOFT})
+            cv.itemconfig(hud["det_req"], {"text": "节点右上角 Ⅰ / Ⅱ / Ⅲ 表示层级", "fill": TXT_DIM})
+    var fs = str2(strain) + "|" + to_str(round(money)) + "|" + to_str(round(revenue)) + "|" + str2(risk) + "|" + to_str(stage)
+    if fs != hud_sig
+        global set hud_sig = fs
+        cv.itemconfig(hud["money"], {"text": "¥" + wan(money)})
+        cv.itemconfig(hud["rev"], {"text": "¥" + wan(revenue)})
+        cv.itemconfig(hud["strain"], {"text": str2(strain)})
+        var sk = 0
+        while sk < 4
+            var sst = ""
+            var scol = "#5d7a7c"
+            if mk_unlocked(sk)
+                if strain >= M_STRAIN[sk]
+                    sst = "可投放"
+                    scol = BIO
+                else
+                    sst = "菌株不足"
+                    scol = AMBER
+            cv.itemconfig(mk_det[sk][4], {"text": sst, "fill": scol})
+            sk = sk + 1
+        var rp = clamp(risk / RISK_MAX, 0.0, 1.0)
+        cv.coords(hud["riskfill"], 1001, 79, 1001 + 330 * rp, 91)
+        var rc = pal_bio[q(0.5, 16)]
+        if rp > 0.5
+            rc = pal_amber[q(rp, 16)]
+        if rp > 0.78
+            rc = pal_red[q(rp * 0.9, 16)]
+        cv.itemconfig(hud["riskfill"], {"fill": rc})
+        cv.itemconfig(hud["riskpct"], {"text": to_str(round(risk)) + "%", "fill": rc})
+        if rp >= 0.66
+            var pulse = 0.35 + 0.45 * dabs(sind(frame * 2.2))
+            cv.itemconfig(hud["vign"], {"outline": pal_red[q(pulse, 16)], "state": "normal"})
+        else
+            cv.itemconfig(hud["vign"], {"state": "hidden"})
+        var gp = clamp(revenue / GOAL, 0.0, 1.0)
+        cv.coords(hud["goalfill"], 421, 847, 421 + 558 * gp, 861)
+        cv.itemconfig(hud["goalpct"], {"text": to_str(round(gp * 100.0)) + "%"})
+        update_evolve_ui()
+        var i = 0
+        while i < 4
+            var my = MKY0 + i * (MKCARD + MKGAP)
+            var prog = clamp(strain / M_STRAIN[i], 0.0, 1.0)
+            cv.coords(mk_gauge[i], MKX0 + 23, my + 63, MKX0 + 23 + (MKX1 - 49 - MKX0) * prog, my + 65)
+            if prog >= 1.0
+                cv.itemconfig(mk_gauge[i], {"fill": BIO})
+            else
+                cv.itemconfig(mk_gauge[i], {"fill": "#2b7a6a"})
+            var d2 = 0
+            var locked = not mk_unlocked(i)
+            while d2 < 3
+                var st = "normal"
+                if locked
+                    st = "hidden"
+                cv.itemconfig(mk_det[i][d2], {"state": st})
+                d2 = d2 + 1
+            if locked
+                cv.itemconfig(mk_lock[i], {"state": "normal"})
+            else
+                cv.itemconfig(mk_lock[i], {"state": "hidden"})
+            i = i + 1
+
+def update_evolve_ui()
+    var es = ev_btn_state()
+    var edge = "#4a4234"
+    var name_col = TXT_SOFT
+    var req_col = "#8a7350"
+    if es == 0
+        edge = AMBER
+        name_col = GOLD
+        req_col = AMBER
+    elif es == 2
+        edge = VIRUS_HEX
+        name_col = RED
+        req_col = "#b06a72"
+    cv.itemconfig(hud["evbtn"], {"outline": edge})
+    if stage >= 5
+        cv.itemconfig(hud["evname"], {"text": "已达成最终形态 · X-13", "fill": name_col})
+        cv.itemconfig(hud["evreq"], {"text": ST_TIP[5], "fill": req_col})
+        cv.itemconfig(hud["evstate"], {"text": "终局", "fill": RED})
+        cv.coords(hud["evfill"], 61, 711, 61 + 387, 717)
+        cv.itemconfig(hud["evfill"], {"fill": VIRUS_HEX})
+        cv.itemconfig(hud["evlabel"], {"text": "EVOLVE Ⅴ → Ⅵ"})
+        return
+    cv.itemconfig(hud["evname"], {"text": "→ " + ST_NAME[stage + 1] + " " + ST_RANK[stage + 1], "fill": name_col})
+    var reqt = to_str(round(strain)) + " / " + to_str(round(EV_NEED[stage])) + " 菌株　·　¥" + wan(EV_COST[stage]) + "　·　警戒 +" + str2(EV_RISK[stage])
+    cv.itemconfig(hud["evreq"], {"text": reqt, "fill": req_col})
+    if es == 0
+        cv.itemconfig(hud["evstate"], {"text": "可进化", "fill": AMBER})
+    else
+        cv.itemconfig(hud["evstate"], {"text": "待满足", "fill": TXT_DIM})
+    var epr = clamp(strain / EV_NEED[stage], 0.0, 1.0)
+    cv.coords(hud["evfill"], 61, 711, 61 + 387 * epr, 717)
+    cv.itemconfig(hud["evfill"], {"fill": AMBER})
+    cv.itemconfig(hud["evlabel"], {"text": "EVOLVE " + ST_RANK[stage] + " → " + ST_RANK[stage + 1]})
+
+
+# ==================== 逻辑 ====================
+
+def step(dt)
+    global set run_time = run_time + dt
+    global set strain = strain + auto_rate() * dt
+    if stage >= 5
+        global set risk = risk + 0.5 * dt
+    var drain = risk_drain()
+    if drain > 0.0
+        global set risk = risk - drain * dt
+    if risk < 0.0
+        global set risk = 0.0
+    if holding
+        global set hold_t = hold_t + dt
+        if hold_t >= 0.24
+            global set hold_t = 0.0
+            do_click(DCX + (rnd() - 0.5) * 90.0, DCY + (rnd() - 0.5) * 90.0, 3)
+    if banner_left > 0
+        global set banner_left = banner_left - 1
+    if state == "play" and freeze == false
+        if ev_on
+            global set ev_left = ev_left - dt
+            if ev_left <= 0.0
+                close_event(0)
+        else
+            global set ev_cool = ev_cool - dt
+            if ev_cool <= 0.0 and cv != none
+                var ei = round(rnd() * 4.0)
+                if ei > 4
+                    ei = 4
+                open_event(ei)
+    if risk >= RISK_MAX
+        global set risk = RISK_MAX
+        if state == "play"
+            global set state = "lose"
+            apply_end("lose")
+    if revenue >= GOAL and stage >= 5
+        if state == "play"
+            global set state = "win"
+            apply_end("win")
+
+def anim(dt)
+    if cv == none
+        return
+    var i = 0
+    var grow = 1.0 + stage * 0.14
+    while i < len(dots)
+        var d = dots[i]
+        d["a"] = d["a"] + d["sp"] * dt
+        if d["a"] > 360.0
+            d["a"] = d["a"] - 360.0
+        var rr = d["r"] + 4.0 * sind(d["a"] * 2.0 + d["ph"] * 60.0)
+        var px = DCX + rr * cosd(d["a"])
+        var py = DCY + rr * sind(d["a"])
+        var ss = d["s"] * grow * (0.8 + 0.4 * dabs(sind(d["a"] * 3.0 + d["ph"] * 90.0)))
+        cv.coords(d["h"], px - ss, py - ss, px + ss, py + ss)
+        i = i + 1
+    var pulse = 0.5 + 0.5 * sind(frame * 2.4)
+    if stage >= 4
+        cv.itemconfig(hud["dishglow"], {"outline": pal_red[q(0.3 + pulse * 0.7, 16)]})
+    else
+        cv.itemconfig(hud["dishglow"], {"outline": pal_bio[q(0.2 + pulse * 0.75, 16)]})
+
+def tick()
+    var t0f = clock()
+    global set frame = frame + 1
+    root.after(TICK, tick)
+    var now = clock()
+    if logic_last <= 0.0
+        global set logic_last = now
+    global set logic_acc = logic_acc + (now - logic_last)
+    global set logic_last = now
+    if logic_acc > 0.30
+        global set logic_acc = 0.30
+    var steps = 0
+    while logic_acc >= STEP and steps < 3
+        global set logic_acc = logic_acc - STEP
+        if state == "play"
+            step(STEP)
+        step_fx(STEP)
+        anim(STEP)
+        steps = steps + 1
+    sync_hud()
+    if probe_mode and frame >= 60
+        print("PROBE OK  状态:", state, " 形态:", ST_NAME[stage], " 菌株:", str2(strain), " 资金:", to_str(round(money)), " 营收:", to_str(round(revenue)), " 事件:", ev_on, " 图元:", len(cv.find_all()))
+        root.destroy()
+        return
+    if perf_mode
+        global set perf_sum = perf_sum + (clock() - t0f)
+        global set perf_frames = perf_frames + 1
+        if perf_frames >= 150
+            var avg_ms = perf_sum / perf_frames * 1000.0
+            print("脚本每帧耗时毫秒:", round(avg_ms), " 理论上限帧率:", round(1000.0 / avg_ms))
+            root.destroy()
+            return
+    if fps2_mode
+        var tt = clock()
+        if last_frame_t > 0.0
+            global set real_sum = real_sum + (tt - last_frame_t)
+            global set real_n = real_n + 1
+        global set last_frame_t = tt
+        if real_n >= 120
+            var avg = real_sum / real_n
+            print("真实帧间隔毫秒:", round(avg * 1000.0), " 实测帧率:", round(1.0 / avg))
+            root.destroy()
+            return
+
+
+# ==================== 输入 ====================
+
+def in_dish(x, y)
+    var dx = x - DCX
+    var dy = y - DCY
+    return dx * dx + dy * dy <= DR * DR
+
+def in_evbtn(x, y)
+    var i = 0
+    while i < len(ev_box)
+        var b = ev_box[i]
+        if x >= b[0] and x <= b[2] and y >= b[1] and y <= b[3]
+            return i
+        i = i + 1
+    return -1
+
+def tech_index(x, y)
+    var i = 0
+    while i < 9
+        if x >= node_x(i) - NW and x <= node_x(i) + NW and y >= node_y(i) - NH and y <= node_y(i) + NH
+            return i
+        i = i + 1
+    return -1
+
+def market_index(x, y)
+    if x < MKX0 or x > MKX1
+        return -1
+    var i = 0
+    while i < 4
+        var y0 = MKY0 + i * (MKCARD + MKGAP)
+        if y >= y0 and y <= y0 + MKCARD
+            return i
+        i = i + 1
+    return -1
+
+def on_press(ev)
+    if shot_mode
+        return
+    if state == "title"
+        enter_game()
+        return
+    if state == "win" or state == "lose"
+        enter_game()
+        return
+    if state != "play"
+        return
+    var x = ev.x
+    var y = ev.y
+    if ev_on
+        var bc = in_evbtn(x, y)
+        if bc >= 0
+            close_event(bc)
+        return
+    if in_dish(x, y)
+        global set holding = true
+        global set hold_t = 0.0
+        do_click(x, y, 8)
+        return
+    if x >= 60 and x <= 448 and y >= 722 and y <= 776
+        do_evolve()
+        return
+    var ti = tech_index(x, y)
+    if ti >= 0
+        try_tech(ti)
+        return
+    var mi = market_index(x, y)
+    if mi >= 0
+        try_launch(mi)
+
+def on_release(ev)
+    global set holding = false
+    global set hold_t = 0.0
+
+def on_key(ev)
+    if shot_mode
+        if ev.keysym == "Escape"
+            root.destroy()
+        return
+    if ev.keysym == "r" or ev.keysym == "R"
+        if state != "title"
+            enter_game()
+        return
+    if ev.keysym == "Escape"
+        root.destroy()
+        return
+    if state != "play"
+        if ev.keysym == "space" or ev.keysym == "Return"
+            enter_game()
+        return
+    if ev_on
+        if ev.keysym == "1"
+            close_event(0)
+        if ev.keysym == "2"
+            close_event(1)
+        return
+    if ev.keysym == "1"
+        try_launch(0)
+        return
+    if ev.keysym == "2"
+        try_launch(1)
+        return
+    if ev.keysym == "3"
+        try_launch(2)
+        return
+    if ev.keysym == "4"
+        try_launch(3)
+        return
+    if ev.keysym == "e" or ev.keysym == "E"
+        do_evolve()
+        return
+    if ev.keysym == "space"
+        do_click(DCX, DCY - 30, 6)
+
+def on_move(ev)
+    if shot_mode or cv == none
+        return
+    var h = ""
+    var hn = -1
+    if in_dish(ev.x, ev.y)
+        h = "dish"
+    var ti = tech_index(ev.x, ev.y)
+    if ti >= 0
+        h = "t" + to_str(ti)
+        hn = ti
+    var mi = market_index(ev.x, ev.y)
+    if mi >= 0
+        h = "m" + to_str(mi)
+    if h == hover
+        return
+    global set hover = h
+    global set hover_node = hn
+    var i = 0
+    while i < 9
+        var col = EDGE
+        var st = tech_state(i)
+        if st == 0
+            col = BIO
+        elif st == 1
+            col = AMBER
+        elif st == 2
+            col = "#4a4234"
+        else
+            col = "#123032"
+        if hn == i
+            col = EDGE_HI
+        cv.itemconfig(node_out[i], {"outline": col})
+        i = i + 1
+    global set hud_sig = ""
+
+
+# ==================== 冒烟 ====================
+
+def smoke_tech()
+    var order = [3, 0, 1, 4, 6, 2, 7, 5, 8]
+    var i = 0
+    while i < 9
+        var idx = order[i]
+        if tech_state(idx) == 1
+            global set money = money - T_COST[idx]
+            tset(idx, 1)
+        i = i + 1
+
+def run_smoke()
+    reset_econ()
+    global set state = "play"
+    var frames = 0
+    var tickn = 0
+    while frames < 9000 and state == "play"
+        global set frame = frame + 1
+        if tickn % 14 == 0
+            global set strain = strain + click_amt()
+            global set clicks = clicks + 1
+        if can_evolve() and risk + EV_RISK[stage] < 96.0
+            global set strain = strain - EV_NEED[stage]
+            global set money = money - EV_COST[stage]
+            global set risk = risk + EV_RISK[stage]
+            global set stage = stage + 1
+        smoke_tech()
+        var m = 3
+        var save = false
+        if stage < 5 and money >= EV_COST[stage]
+            if strain < EV_NEED[stage]
+                save = true
+            elif risk + EV_RISK[stage] >= 96.0
+                save = true
+        while m >= 0
+            if save == false and state == "play" and mk_unlocked(m) and strain >= M_STRAIN[m]
+                if risk + M_RISK[m] * risk_mult() < 88.0
+                    global set strain = strain - M_STRAIN[m]
+                    var inc2 = mk_value(m)
+                    global set money = money + inc2
+                    global set revenue = revenue + inc2
+                    global set launches = launches + 1
+                    global set risk = risk + M_RISK[m] * risk_mult()
+            m = m - 1
+        step(STEP)
+        tickn = tickn + 1
+        frames = frames + 1
+    print("SMOKE 结果:", state, " 帧数:", frames, " 用时:", to_str(round(run_time)), "秒", " 形态:", ST_NAME[stage], " 营收:", to_str(round(revenue)), " 投放:", launches, " 培养:", clicks, " 警戒:", str2(risk), " 科技:", to_str(tcount()))
+
+
+# ==================== 启动 ====================
+
+def init_pal()
+    global set pal_bio = make_ramp([6, 20, 14], [70, 240, 168], 16)
+    global set pal_cyan = make_ramp([8, 20, 24], [99, 217, 255], 16)
+    global set pal_amber = make_ramp([24, 16, 8], [255, 199, 107], 16)
+    global set pal_red = make_ramp([24, 8, 12], [255, 107, 127], 16)
+
+def parse_args()
+    var aa = args()
+    var i = 0
+    while i < len(aa)
+        var a = aa[i]
+        if a == "--shot"
+            global set shot_mode = true
+        if a == "--demo"
+            global set demo_mode = true
+        if a == "--perf"
+            global set perf_mode = true
+        if a == "--fps2"
+            global set fps2_mode = true
+        if a == "--smoke"
+            global set smoke = true
+        if a == "--probe"
+            global set probe_mode = true
+        if a == "--view-win"
+            global set view_mode = "win"
+        if a == "--view-lose"
+            global set view_mode = "lose"
+        if a == "--view-evo"
+            global set view_mode = "evo"
+        if a == "--view-ev"
+            global set view_mode = "ev"
+        i = i + 1
+
+def setup_view(kind)
+    enter_game()
+    global set revenue = 2200000.0
+    global set money = 260000.0
+    global set strain = 260.0
+    global set launches = 26
+    global set clicks = 140
+    global set risk = 46.0
+    global set stage = 3
+    global set t0 = 1
+    global set t1 = 1
+    global set t2 = 1
+    global set t3 = 1
+    global set t4 = 1
+    global set t6 = 1
+    global set run_time = 86.0
+    global set best_money = 310000.0
+    global set hud_sig = ""
+    global set hud_slow = ""
+    if kind == "win"
+        global set revenue = GOAL
+        global set risk = 58.0
+        global set stage = 5
+        global set t5 = 1
+        global set t7 = 1
+        global set state = "win"
+        apply_end("win")
+    elif kind == "lose"
+        global set risk = RISK_MAX
+        global set state = "lose"
+        apply_end("lose")
+    elif kind == "evo"
+        global set stage = 5
+        global set revenue = 900000.0
+        global set money = 480000.0
+        global set strain = 3200.0
+        global set risk = 62.0
+        global set t5 = 1
+        global set t7 = 1
+        global set t8 = 1
+        global set best_money = 620000.0
+        global set state = "play"
+
+init_pal()
+parse_args()
+
+if smoke
+    run_smoke()
+else
+    try
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    catch err
+        ctypes.windll.user32.SetProcessDPIAware()
+    root = tkinter.Tk()
+    root.title("Impor · 生化公司")
+    root.resizable(0, 0)
+    cv = tkinter.Canvas(root, {"width": W, "height": H, "bg": "#03080a", "highlightthickness": 0})
+    cv.pack()
+    build_scene()
+    if demo_mode
+        enter_game()
+        global set strain = 140.0
+        global set money = 96000.0
+        global set revenue = 210000.0
+        global set risk = 34.0
+        global set clicks = 84
+        global set launches = 11
+        global set stage = 2
+        global set t0 = 1
+        global set t1 = 1
+        global set t3 = 1
+        global set t4 = 1
+        global set t6 = 1
+        global set banner_left = 0
+        global set hud_sig = ""
+        global set hud_slow = ""
+    elif view_mode == "ev"
+        setup_view("evo")
+        open_event(1)
+        global set ev_left = 600.0
+        global set freeze = true
+    elif view_mode != ""
+        setup_view(view_mode)
+    else
+        draw_title()
+    print("BOOT 状态:", state, " 参数:", args())
+    root.bind("<ButtonPress-1>", on_press)
+    root.bind("<ButtonRelease-1>", on_release)
+    root.bind("<KeyPress>", on_key)
+    root.bind("<Motion>", on_move)
+    if probe_mode
+        enter_game()
+        do_click(DCX + 30, DCY, 8)
+        global set money = 30000.0
+        try_tech(0)
+        global set strain = 200.0
+        do_evolve()
+        global set strain = 40.0
+        try_launch(0)
+    root.update_idletasks()
+    root.deiconify()
+    root.update()
+    root.after(TICK, tick)
+    root.mainloop()
+    print("已退出")

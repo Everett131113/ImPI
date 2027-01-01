@@ -1,0 +1,128 @@
+// CImpor 包入口（pkg 管理器认 __pkg__.impor）。
+// 与 CImpor.impor 内容必须一致：`import CImpor` 认 lib\<名>\<名>.impor，
+// 包管理器认这一份。
+//
+// 注意：CImpor 的常用法不是 `import CImpor`，而是脚本里写 `import cimpor`
+// —— 那是执行引擎切换指令，命中语言本体根下的 cimpor.impor 门面。
+// 两份必须导出同名通道，见 CImpor.impor 顶部的说明（Windows 大小写不敏感）。
+
+
+def system(cmd)
+    return csystem(cmd)
+
+
+export system
+
+
+def env(name)
+    return cenv(name)
+
+
+export env
+
+
+def getcwd()
+    return cgetcwd()
+
+
+export getcwd
+
+
+def setcwd(path)
+    return csetcwd(path)
+
+
+export setcwd
+
+
+def exists(path)
+    return cexists(path)
+
+
+export exists
+
+
+def read(path)
+    return cread(path)
+
+
+export read
+
+
+def write(path, text)
+    return cwrite(path, text)
+
+
+export write
+
+
+def dirs(path)
+    return cdirs(path)
+
+
+export dirs
+
+
+// 落盘四件（2027-01-01 补）：mkdir / move / append / size
+def mkdir(path)
+    return cmkdir(path)
+
+
+export mkdir
+
+
+def move(oldpath, newpath)
+    return cmv(oldpath, newpath)
+
+
+export move
+
+
+def append(path, text)
+    return cappend(path, text)
+
+
+export append
+
+
+def size(path)
+    return csize(path)
+
+
+export size
+
+
+// 纯文本三件（2027-01-01 第二档）：lines / cat / dirname
+def lines(path)
+    return clines(path)
+
+
+export lines
+
+
+def cat(a, b)
+    return ccat(a, b)
+
+
+export cat
+
+
+def dirname(path)
+    return cdirname(path)
+
+
+export dirname
+
+
+def version()
+    return "0.3.0"
+
+
+export version
+
+
+def channels()
+    return ["system", "env", "getcwd", "setcwd", "exists", "read", "write", "dirs", "mkdir", "move", "append", "size", "lines", "cat", "dirname", "exit"]
+
+
+export channels

@@ -1,0 +1,396 @@
+// Igame/ai/train_xq.impor —— 用 IAI 训练「象棋着法评分」网络
+//
+//   cd Igame
+//   py -3.11 "…\Impor 5.17.0\Impor.py" run ai\train_xq.impor
+//
+// 产出 ai/xq_score.json，由 ..\iaiopp.impor 在线加载。
+//
+// 学什么：现有 ai_pick 只看「这一步能吃多少」，完全不管「走完会不会被反吃」
+// （safe_move 只检查不送将）。这里让网络只回答一件事——「走完这一步，我这颗子
+// 会不会被对方吃掉」，二分类；该吃多少子由手写规则直接算。
+//
+// 为什么不做「净收益回归」（走过的两轮弯路，别再走回去）：
+//   第一版 y = 吃到的 - 0.9×被吃子力，从 90 维静态盘面回归。走完后的盘面里
+//   「吃了个车」与「车往前挪一格」的特征只差 0.18，网络分不开，实测吃黑车
+//   0.79 分反而低于空走 2.44 分；降维/缩放/加隐层/加大 LR 全都救不回来。
+//   换成员会不等于坏，是任务选错了：把「吃了多少」留给规则，网络只判局部安全。
+//
+// 注意：样本不需要合法棋局。特征是「走完后的盘面」，标签只依赖该盘面上的
+// 一次攻击判定，所以随机摆盘即可，训练成本与走法生成无关。
+
+import std.json as json
+import std.time as tm
+import imporml as ai
+
+// ---------- 确定性随机（不依赖 rand 内建，训练可复现） ----------
+var _SEED = 20261227
+
+def rnd(n)
+    set _SEED = (_SEED * 1103515245 + 12345) % 2147483648
+    if _SEED < 0
+        set _SEED = 0 - _SEED
+    return _SEED % n
+
+// ---------- 盘面基础 ----------
+def ptype(p)
+    if p < 10
+        return p
+    return p - 10
+
+def pside(p)
+    if p == 0
+        return 0
+    if p < 10
+        return 1
+    return 2
+
+// 与 iaiopp.val_fixed 完全一致（1/1000 子力，不按是否过河区分）。
+// 千万别在这里用「兵过河值 20」那种位置相关值：推理侧若换一张表，特征就漂移了。
+def val_of(p)
+    var ty = ptype(p)
+    if ty == 1
+        return 100.0
+    if ty == 5
+        return 90.0
+    if ty == 6
+        return 45.0
+    if ty == 4
+        return 42.0
+    if ty == 2
+        return 19.0
+    if ty == 3
+        return 19.0
+    return 12.0
+
+// 沿一个方向扫：碰到第一个子看是不是车/将（将只算贴脸），隔一子看是不是炮
+def scan_dir(b, idx, dr, dc, by)
+    var r = int(idx / 9) + dr
+    var c = idx % 9 + dc
+    var gap = 0
+    while r >= 0 and r <= 9 and c >= 0 and c <= 8
+        var p = b[r * 9 + c]
+        if p != 0
+            if pside(p) == by
+                var ty = ptype(p)
+                if gap == 0
+                    if ty == 5
+                        return true
+                    if ty == 1
+                        if dr + dc == 1 or dr + dc == -1
+                            if abs_i(dr) + abs_i(dc) == 1
+                                return true
+                if gap == 1
+                    if ty == 4
+                        return true
+                return false
+            set gap = gap + 1
+            if gap >= 2
+                return false
+        set r = r + dr
+        set c = c + dc
+    return false
+
+def abs_i(v)
+    if v < 0
+        return 0 - v
+    return v
+
+// 日字（马）：8 个落点，马腿要干净
+def horse_atk(b, idx, by)
+    var r = int(idx / 9)
+    var c = idx % 9
+    var drs = [2, 2, 0 - 2, 0 - 2, 1, 1, 0 - 1, 0 - 1]
+    var dcs = [1, 0 - 1, 1, 0 - 1, 2, 0 - 2, 2, 0 - 2]
+    var i = 0
+    while i < 8
+        var rr = r + drs[i]
+        var cc = c + dcs[i]
+        if rr >= 0 and rr <= 9 and cc >= 0 and cc <= 8
+            var p = b[rr * 9 + cc]
+            if p != 0
+                if pside(p) == by
+                    if ptype(p) == 6
+                        // 马腿：dr=±2 看 (r+dr/2, c)，dc=±2 看 (r, c+dc/2)
+                        var lr = r
+                        var lc = c
+                        if abs_i(drs[i]) == 2
+                            set lr = r + int(drs[i] / 2)
+                        else
+                            set lc = c + int(dcs[i] / 2)
+                        if b[lr * 9 + lc] == 0
+                            return true
+        set i = i + 1
+    return false
+
+// 兵/卒：简化为「相邻 8 格里有对方的兵」——真实只差一步方向，误差可接受
+def pawn_atk(b, idx, by)
+    var r = int(idx / 9)
+    var c = idx % 9
+    var i = 0
+    while i < 8
+        var rr = r + [1, 0 - 1, 0, 0, 1, 1, 0 - 1, 0 - 1][i]
+        var cc = c + [0, 0, 1, 0 - 1, 1, 0 - 1, 1, 0 - 1][i]
+        if rr >= 0 and rr <= 9 and cc >= 0 and cc <= 8
+            var p = b[rr * 9 + cc]
+            if p != 0
+                if pside(p) == by
+                    if ptype(p) == 7
+                        return true
+        set i = i + 1
+    return false
+
+// idx 这个位置，会不会被 by 方吃掉
+def attacked(b, idx, by)
+    if scan_dir(b, idx, 0, 1, by)
+        return true
+    if scan_dir(b, idx, 0, -1, by)
+        return true
+    if scan_dir(b, idx, 1, 0, by)
+        return true
+    if scan_dir(b, idx, -1, 0, by)
+        return true
+    if horse_atk(b, idx, by)
+        return true
+    if pawn_atk(b, idx, by)
+        return true
+    return false
+
+// ---------- 摆盘 ----------
+// 初始布局（与 games\xiangqi 同一套编码：1-7 红，11-17 黑）
+def fresh_board()
+    var b = arrfill(90, 0)
+    set b[0] = 15
+    set b[1] = 14
+    set b[2] = 13
+    set b[3] = 12
+    set b[4] = 11
+    set b[5] = 12
+    set b[6] = 13
+    set b[7] = 14
+    set b[8] = 15
+    set b[17] = 16
+    set b[19] = 16
+    set b[21] = 16
+    set b[23] = 16
+    set b[25] = 16
+    set b[27] = 16
+    set b[29] = 16
+    set b[31] = 16
+    set b[33] = 17
+    set b[35] = 17
+    set b[37] = 17
+    set b[39] = 17
+    set b[41] = 17
+    set b[43] = 17
+    set b[45] = 17
+    set b[47] = 17
+    set b[81] = 7
+    set b[83] = 7
+    set b[85] = 7
+    set b[87] = 7
+    set b[89] = 7
+    set b[54] = 7
+    set b[56] = 7
+    set b[58] = 7
+    set b[60] = 7
+    set b[62] = 7
+    return b
+
+// 随机把某个子挪到空格（不判合法，只保证不重叠、不挪将）
+def scramble(b, times)
+    var k = 0
+    while k < times
+        var f = rnd(90)
+        if b[f] != 0
+            if ptype(b[f]) != 1
+                var t = rnd(90)
+                if b[t] == 0
+                    set b[t] = b[f]
+                    set b[f] = 0
+        set k = k + 1
+    return b
+
+// ---------- 样本 ----------
+var N_SAMPLES = 240
+var HID = 8
+var EPOCHS = 36
+var LR = 0.05
+
+var XS = []
+var YS = []
+
+// 造一条样本：随机盘 → 随机走一步 → 特征 + 教师分
+// 关键：一半样本强制「吃子」。纯随机走子时目标格是空格居多，标签几乎都是负数，
+// 网络学不到「吃掉对方大子 = 好」这个最主要的信号（第一版就是这样，吃子分反而更低）。
+def make_one()
+    var b = scramble(fresh_board(), 8 + rnd(26))
+    var sd = 1 + rnd(2)
+    var want_cap = rnd(2) == 0
+    var f = 0 - 1
+    var t = 0 - 1
+    var k = 0
+    while k < 80
+        var a = rnd(90)
+        if b[a] != 0
+            if pside(b[a]) == sd
+                if ptype(b[a]) != 1
+                    set f = a
+                    break
+        set k = k + 1
+    if f < 0
+        return none
+    if want_cap
+        set k = 0
+        while k < 80
+            var c2 = rnd(90)
+            if b[c2] != 0
+                if pside(b[c2]) == 3 - sd
+                    set t = c2
+                    break
+            set k = k + 1
+    if t < 0
+        set k = 0
+        while k < 80
+            var c3 = rnd(90)
+            if b[c3] == 0
+                set t = c3
+                break
+            set k = k + 1
+    if t < 0
+        return none
+    var mover = b[f]
+    set b[t] = mover
+    set b[f] = 0
+    // 标签改成「这一步走完后，我的子会不会被反吃」——二分类。
+    // 为什么不做「净收益回归」：走完后的静态盘面里，「吃了个车」和「车往前挪一格」
+    // 特征差别只有 0.18，网络分不开（第一版实测：吃黑车 0.79 分、空走 2.44 分，
+    // 完全反了）。把「吃了多少」留给手写规则直接算，网络只负责它真擅长的那部分：
+    // 「这个位置安不安全」。
+    var y = 0.0
+    if attacked(b, t, 3 - sd)
+        set y = 1.0
+    return [encode_feat(b, sd, t, mover), y]
+
+// 特征 = 走完后的盘面 90 维 + 落点 2 维 + 走子子力 1 维 = 93
+def encode_feat(b, sd, t, mover)
+    var x = encode(b, sd)
+    arrappend(x, int(t / 9) / 9.0)
+    arrappend(x, (t % 9) / 8.0)
+    arrappend(x, val_of(mover) / 1000.0)
+    return x
+
+// 与 iaiopp.encode 同一套规则（训练/推理必须一致，否则网络白训）
+def encode(b, sd)
+    var x = []
+    var i = 0
+    while i < 90
+        var p = b[i]
+        var v = 0.0
+        if p != 0
+            var w = val_of(p) / 1000.0
+            if pside(p) == sd
+                set v = w
+            else
+                set v = 0.0 - w
+        arrappend(x, v)
+        set i = i + 1
+    return x
+
+// ---------- 训练 ----------
+print("== 生成样本 ==")
+filewrite("ai/_train_progress.txt", "gen 0/" + to_str(N_SAMPLES) + "\n")
+var got = 0
+while got < N_SAMPLES
+    var s = make_one()
+    if s != none
+        arrappend(XS, s[0])
+        arrappend(YS, s[1])
+        set got = got + 1
+        if got % 40 == 0
+            filewrite("ai/_train_progress.txt", "gen " + to_str(got) + "/" + to_str(N_SAMPLES) + "\n")
+
+// 二分类：标签就是 0/1，不需要标准化
+var pos = 0
+var i = 0
+while i < N_SAMPLES
+    if YS[i] > 0.5
+        set pos = pos + 1
+    set i = i + 1
+print("样本 " + to_str(N_SAMPLES) + " 条 · 会被反吃 " + to_str(pos) + " 条 / 安全 " + to_str(N_SAMPLES - pos) + " 条")
+
+var YN = []
+set i = 0
+while i < N_SAMPLES
+    arrappend(YN, [YS[i]])
+    set i = i + 1
+
+var X = ai.tensor(XS)
+var Y = ai.tensor(YN)
+print("输入张量 " + to_str(X.rows) + "x" + to_str(X.cols))
+
+ai.set_seed(11)
+var model = ai.mlp([93, HID, 1], "tanh")
+var opt = ai.adam(model.params(), LR)
+print("参数个数 " + to_str(model.count_params()))
+// 心跳文件：后台跑时 stdout 可能被缓冲看不到，进度以这个文件为准
+filewrite("ai/_train_progress.txt", "start " + to_str(N_SAMPLES) + " samples\n")
+
+var e = 0
+var t0 = tm.ms()
+while e < EPOCHS
+    var logits = model.forward(X)
+    var loss = ai.lfn.bce_logits(logits, Y)
+    opt.zero_grad()
+    loss.backward()
+    opt.step()
+    if e % 6 == 0
+        print("epoch " + to_str(e) + "  loss " + to_str(loss.at(0, 0)))
+    filewrite("ai/_train_progress.txt", "epoch " + to_str(e) + "/" + to_str(EPOCHS) + " loss " + to_str(loss.at(0, 0)) + " ms " + to_str(tm.ms() - t0) + "\n")
+    e += 1
+var cost = tm.ms() - t0
+
+// 训练后的最终 loss + 训练集准确率（不反向，只前向）
+var final_loss = ai.lfn.bce_logits(model.forward(X), Y)
+var P = model.forward(X)
+var hit = 0
+var q = 0
+while q < N_SAMPLES
+    var pred = 0.0
+    if P.at(q, 0) > 0.0
+        set pred = 1.0
+    if pred == YS[q]
+        set hit = hit + 1
+    set q = q + 1
+print("最终 loss " + to_str(final_loss.at(0, 0)) + " · 训练集准确率 " + to_str(hit) + "/" + to_str(N_SAMPLES) + " · 训练耗时 " + to_str(cost) + "（口径见 ImporNet 已知问题 6）")
+
+// ---------- 导出扁平权重 ----------
+var ps = model.params()
+print("参数形状 W1=" + to_str(ps[0].rows) + "x" + to_str(ps[0].cols) +
+      " b1=" + to_str(ps[1].rows) + "x" + to_str(ps[1].cols) +
+      " W2=" + to_str(ps[2].rows) + "x" + to_str(ps[2].cols) +
+      " b2=" + to_str(ps[3].rows) + "x" + to_str(ps[3].cols))
+
+var out = {
+    "n": 93,
+    "h": HID,
+    "w1": ps[0].data,
+    "b1": ps[1].data,
+    "w2": ps[2].data,
+    "b2": ps[3].data[0],
+    "mean": 0.0,
+    "std": 1.0,
+    "kind": "risk_bce",
+    "samples": N_SAMPLES,
+    "epochs": EPOCHS,
+    "loss": final_loss.at(0, 0),
+    "acc": hit,
+    "trained": "2026-12-27"
+}
+filewrite("ai/xq_score.json", json.stringify(out))
+print("已写出 ai\xq_score.json")
+
+// 自检：训练集前 5 条，把 logit 和标签并排看（logit>0 判为「会被反吃」）
+var ks = 0
+while ks < 5
+    print("  样本 " + to_str(ks) + " 标签 " + to_str(YS[ks]) + " → logit " + to_str(P.at(ks, 0)))
+    set ks = ks + 1

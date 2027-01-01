@@ -1,0 +1,180 @@
+// ImporNet/netq.impor —— 离线队列（ImporNet 的第一个外部依赖：ImporDB）
+//
+// 为什么要有这个文件：
+//   client.retry() 重试完就丢 —— 断网时那条请求凭空消失，没人记得它发过。
+//   这里把「要发但没发出去」的请求落到 ImporDB 的 net_queue 表，等下一次能连上
+//   了再补发。落盘在 ImporDB，所以进程关了也不丢。
+//
+// 边界（别扩）：
+//   - 只存一次性文本请求（method/url/headers/body），不存流式、不存二进制；
+//   - 不做定时唤醒，什么时候补发由调用方决定（进程启动时、或用户点"重试"时）；
+//   - 不保证顺序外的语义（按 id 升序发，id 带时间戳）。
+//
+// 依赖方向：ImporNet → ImporDB。ImporDB 出度 0，所以不成环。
+
+import std.json as json
+import std.time as tm
+import ImporDB as idb
+import client
+
+// 模块级状态。db/t 是 ImporDB 的句柄字典。
+var _ST = {
+    "db": none,
+    "t": none,
+    "ready": false,
+    "dir": "netqueue",
+    "seq": 0
+}
+
+export def version() {
+    return "0.2.0"
+}
+
+// 打开（或创建）队列库。dir 为空则用默认 netqueue/（相对当前工作目录）。
+// 重复调用是安全的：已打开就不重开。
+export def open_q(dir) {
+    if _ST["ready"] == true {
+        return true
+    }
+    var d = dir
+    if len(d) == 0 {
+        set d = _ST["dir"]
+    }
+    _ST["dir"] = d
+    _ST["db"] = idb.open_db(d)
+    _ST["t"] = idb.open_table(_ST["db"], "net_queue")
+    _ST["ready"] = true
+    return true
+}
+
+def _need() {
+    if _ST["ready"] == false {
+        open_q(_ST["dir"])
+    }
+    return true
+}
+
+// id 用「时间戳 + 进程内序号」：既单调、又不会同毫秒撞车
+def _next_id() {
+    _ST["seq"] = _ST["seq"] + 1
+    return "q" + to_str(tm.ms()) + "_" + to_str(_ST["seq"])
+}
+
+// 入队一条请求，返回 id。整条记录序列化成单行 JSON 存成字符串值。
+export def enqueue(method, url, headers, body) {
+    _need()
+    var id = _next_id()
+    var rec = {
+        "id": id,
+        "method": method,
+        "url": url,
+        "headers": headers,
+        "body": body,
+        "at": tm.ms(),
+        "tries": 0,
+        "last": ""
+    }
+    idb.put_row(_ST["t"], id, json.stringify(rec))
+    idb.flush(_ST["t"])
+    return id
+}
+
+// 入队一条 JSON POST
+export def enqueue_json(url, value) {
+    return enqueue("POST", url, "Content-Type: application/json\r\n", json.stringify(value))
+}
+
+// 未发出去的记录，按入队顺序（id 里带 ms 时间戳 + seq，字典键顺序即插入顺序）
+export def queued() {
+    _need()
+    var rows = idb.all_rows(_ST["t"])
+    var ks = idb.row_keys(_ST["t"])
+    var out = []
+    var i = 0
+    while i < len(ks) {
+        var parsed = json.try_parse(rows[ks[i]])
+        if parsed != none {
+            arrappend(out, parsed)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+export def size() {
+    _need()
+    return idb.row_count(_ST["t"])
+}
+
+// 补发。limit > 0 时最多"尝试" limit 条（怕一次卡太久）——
+// 注意限的是尝试条数，不是成功条数：全失败也要能停下来。
+// 成功 → 删行；失败 → tries+1、记 last 错误、留着。
+// 返回 {sent, tried, left, total}。
+export def drain(limit) {
+    _need()
+    var recs = queued()
+    var sent = 0
+    var tried = 0
+    var left = 0
+    var i = 0
+    while i < len(recs) {
+        if limit > 0 and tried >= limit {
+            break
+        }
+        set tried = tried + 1
+        var rec = recs[i]
+        var r = none
+        try {
+            r = client.fetch(rec["method"], rec["url"], rec["headers"], rec["body"], 20000)
+        } catch err {
+            // 后端没装 / DNS 炸 / 连接被拒都可能抛到这个 catch。
+            // 抛 = 没发出去，按失败计，信息留在 last 里。
+            r = { "ok": false, "status": 0, "error": "backend: " + to_str(err) }
+        }
+        if r["ok"] == true {
+            idb.del_row(_ST["t"], rec["id"])
+            set sent = sent + 1
+        } else {
+            rec["tries"] = rec["tries"] + 1
+            rec["last"] = to_str(r["error"]) + " / status=" + to_str(r["status"])
+            idb.put_row(_ST["t"], rec["id"], json.stringify(rec))
+            set left = left + 1
+        }
+        set i = i + 1
+    }
+    idb.flush(_ST["t"])
+    return { "sent": sent, "tried": tried, "left": left, "total": len(recs) }
+}
+
+// 打开队列并立刻补发一次——「启动时自动 drain」的显式开关（1.1.1 新增）。
+// 为什么不设成默认：库不替调用方决定什么时候联网。刚开机、在地铁里、
+// 用户正在付钱，都不该突然发请求出去。所以给开关，不给默认。
+// 返回 {opened, drain}；drain 就是 drain() 的那张表。
+export def open_q_auto(dir, limit) {
+    var o = open_q(dir)
+    var d = drain(limit)
+    return { "opened": o, "drain": d }
+}
+
+// 清空队列（成功即删的机制下一般用不到，留给"我认了，全丢"的场合）
+export def clear_all() {
+    _need()
+    var ks = idb.row_keys(_ST["t"])
+    var i = 0
+    while i < len(ks) {
+        idb.del_row(_ST["t"], ks[i])
+        i = i + 1
+    }
+    idb.flush(_ST["t"])
+    return true
+}
+
+export def info() {
+    _need()
+    return {
+        "dir": _ST["dir"],
+        "file": idb.table_file(_ST["t"]),
+        "count": idb.row_count(_ST["t"]),
+        "version": version()
+    }
+}

@@ -1,0 +1,56 @@
+// ============================================================
+// _netglue_selftest.impor —— Igame 侧「外部消费者」自检
+//    在 Igame 库根目录跑： impor run tests\_netglue_selftest.impor
+// 前置：ImporNet 测试服务端已在 18080 上跑
+//      （cd ImporNet; impor run _netserver.impor，另开一个窗口）
+// 验证：Igame 经 netglue 从 ImporNet 拿到 HTTP 能力，且后端自举可见。
+// ============================================================
+
+import netglue
+
+var PASS = 0
+var FAIL = 0
+
+def ver(name, cond)
+    if cond
+        PASS = PASS + 1
+        print("  ok   " + name)
+    else
+        FAIL = FAIL + 1
+        print("  FAIL " + name)
+    return true
+
+def main()
+    print("== netglue 后端自举 ==")
+    print("  " + netglue.banner())
+    print("  " + netglue.status())
+    ver("http 后端就绪", netglue.ok())
+
+    print("== 直连通道（点分 IP，不吃代理）==")
+    ver("is_ip 认 127.0.0.1", netglue.is_ip("127.0.0.1"))
+    ver("is_ip 不认 example.com", netglue.is_ip("example.com") == false)
+    ver("route 选直连", netglue.route("http://127.0.0.1:18080/") == "direct")
+    ver("route 选系统栈", netglue.route("https://example.com/") == "client")
+
+    var g = netglue.fetch("http://127.0.0.1:18080/")
+    ver("GET / 200", g["status"] == 200)
+    ver("GET / 有响应体", len(g["body"]) > 0)
+
+    var p = netglue.push("http://127.0.0.1:18080/echo", {"game": "netduel", "中文": "值"})
+    ver("POST JSON 200", p["status"] == 200)
+    ver("POST 回显含中文", strfind(p["body"], "netduel") > 0)
+
+    var n = netglue.fetch("http://127.0.0.1:18080/no-such-path")
+    ver("404 通路", n["status"] == 404)
+
+    var dead = netglue.fetch("http://127.0.0.1:19999/")
+    ver("死端口不崩且 status=0", dead["status"] == 0)
+
+    print("")
+    print("通过 " + to_str(PASS) + " 项，失败 " + to_str(FAIL) + " 项")
+    if FAIL > 0
+        exit(1)
+    exit(0)
+    return 0
+
+main()

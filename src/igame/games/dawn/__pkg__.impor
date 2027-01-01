@@ -1,0 +1,5 @@
+// 英文包入口："dawn" -> 当朝阳穿过地平线
+// 用法：import dawn    或    use(dawn)
+import launcher as lch
+
+lch.play_game("dawn")

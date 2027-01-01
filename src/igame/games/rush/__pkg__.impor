@@ -1,0 +1,5 @@
+// 英文包入口："rush" -> 狂奔 3D
+// 用法：import rush    或    use(rush)
+import launcher as lch
+
+lch.play_game("rush")

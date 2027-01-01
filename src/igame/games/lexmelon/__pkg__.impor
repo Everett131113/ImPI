@@ -1,0 +1,5 @@
+// 英文包入口："lexmelon" -> 词法大西瓜
+// 用法：import lexmelon    或    use(lexmelon)
+import launcher as lch
+
+lch.play_game("lexmelon")

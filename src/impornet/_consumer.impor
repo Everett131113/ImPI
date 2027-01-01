@@ -1,0 +1,37 @@
+// ImporNet/_consumer.impor —— 「外部消费者」样例
+//
+// 这份脚本的价值：它本身不在 ImporNet 目录里也能跑。
+// 前置：
+//   1. pwsh -File install_to_pkg.ps1   （junction 到 %USERPROFILE%\.impor\pkg\ImporNet）
+//   2. 本脚本所在项目要有 .impor\ffi_allow.json（见 ffi_allow.example.json）
+// 跑法：
+//   impor run _consumer.impor
+// 若同时起了 _netserver.impor（18080），第 2 段会真的打通一次 GET/POST。
+
+import ImporNet as net
+
+def main() {
+    print("版本 " + net.version())
+
+    # 1) 后端自举：把「静默降级」变成「说清缺哪层」
+    net.boot()
+    print("后端 " + net.backend_desc())
+    print("健康（两层都就绪）" + to_str(net.backend_ok()))
+
+    # 2) 真实请求（直连通道，不吃代理）
+    var g = net.direct_get("http://127.0.0.1:18080/")
+    print("GET / → ok=" + to_str(g["ok"]) + " status=" + to_str(g["status"]) + " bytes=" + to_str(len(g["body"])))
+
+    var p = net.direct_post("http://127.0.0.1:18080/echo", {"b": "中文"})
+    print("POST /echo → " + p["body"])
+
+    var n = net.direct_get("http://127.0.0.1:18080/no-such-path")
+    print("404 通路 → status=" + to_str(n["status"]))
+
+    # 3) URL 与字节数（Content-Length 必须按字节）
+    var u = net.url_parse("http://127.0.0.1:18080/a/b?c=1")
+    print("解析 → " + u["host"] + ":" + to_str(u["port"]) + u["path"] + "  中文字节数=" + to_str(net.bytes_of("中文")))
+    return 0
+}
+
+main()

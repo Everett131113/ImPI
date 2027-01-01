@@ -1,0 +1,1229 @@
+// ============================================================
+// 《音浪》 Wave Beat · 下落式音游
+// ------------------------------------------------------------
+//   四条轨道，颜色从天上落下来。
+//   跟着节拍按键，把它们打成光。
+//
+//   D F J K     四条轨道
+//   ↑ ↓         选曲
+//   空格        开始 / 再来一次
+//   P           暂停
+//   ESC         返回 / 退出
+//
+//   纯 Impor · igfx 绘制 · iwav 合成 · winmm 播放
+// ============================================================
+
+import igfx
+import iwav
+
+var W = 880
+var H = 760
+var TW = 116
+var GX = 208
+var JUDGE_Y = 640
+var SPEED = 420.0
+var NOTE_H = 24
+var HIT_WIN = 0.155
+var PG_WIN = 0.052
+var GD_WIN = 0.108
+var SAVE_DIR = "save/"
+var PMAX = 96
+
+// 真歌那一首的下标；真歌用 MCI 播放，谱面直接取自 svp 的音符
+var REAL_IDX = 3
+var LEAD = 3.0
+var AUD = {}
+var AUD_OFF = 0.0
+
+var CV = none
+var BG = none
+var LANE_BG = none
+var KEYC = 0
+
+var NL = []
+var NT = []
+var NSD = {}
+
+var S_NAME = []
+var S_BPM = []
+var S_DUR = []
+var S_DENS = []
+var S_TAG = []
+var S_COL = []
+
+var LANE_VK = []
+var LANE_COL = []
+var LANE_SOFT = []
+var LANE_TXT = []
+
+// ---- 真歌谱面：《怪物之歌》212 BPM · 由 svp 的唱音生成 ----
+// 每两个数一组：毫秒, 轨道
+var RT = [
+    1132, 0, 1274, 2, 1486, 2, 1769, 2, 2052, 2, 2335, 2, 2689, 1, 2901, 0,
+    3113, 0, 3396, 0, 3538, 1, 3750, 0, 4033, 0, 4387, 1, 4599, 1, 28443, 0,
+    28656, 0, 28939, 0, 29292, 0, 29505, 0, 29788, 0, 30425, 1, 30637, 1, 30920, 1,
+    31203, 0, 31557, 0, 32123, 1, 32406, 0, 32689, 0, 32972, 0, 33255, 0, 33538, 0,
+    33821, 0, 34104, 0, 34387, 0, 34670, 0, 34953, 1, 35236, 1, 35519, 1, 35802, 1,
+    36085, 2, 36368, 2, 36651, 3, 36934, 2, 37217, 2, 37429, 1, 37712, 3, 37995, 3,
+    38349, 2, 38561, 2, 38844, 2, 39127, 1, 39410, 2, 39693, 2, 39976, 3, 40259, 3,
+    40542, 3, 40825, 2, 41179, 3, 41392, 3, 41675, 3, 41958, 2, 42311, 2, 42594, 2,
+    42877, 2, 43019, 3, 43443, 2, 43726, 2, 44009, 2, 44575, 2, 44858, 2, 45142, 2,
+    45425, 3, 45708, 2, 45991, 2, 46274, 2, 46486, 2, 46769, 3, 47052, 3, 47406, 2,
+    47618, 2, 47901, 2, 48184, 1, 48467, 2, 48750, 2, 49033, 3, 49316, 3, 49599, 3,
+    49882, 2, 50165, 3, 50448, 3, 50731, 3, 51014, 2, 51368, 2, 51651, 2, 51934, 2,
+    52075, 3, 52500, 2, 52783, 2, 53066, 2, 53632, 2, 53915, 2, 54198, 2, 54481, 3,
+    54764, 2, 55047, 2, 55330, 2, 55542, 2, 73585, 0, 73726, 2, 73939, 2, 74222, 2,
+    74505, 2, 74788, 2, 75142, 1, 75283, 0, 75495, 0, 75849, 0, 75991, 1, 76203, 0,
+    76486, 0, 76769, 0, 77052, 1, 77689, 0, 77972, 1, 78255, 0, 78467, 0, 78750, 0,
+    79033, 0, 79316, 0, 79599, 1, 79811, 1, 80165, 0, 80448, 0, 80731, 0, 81014, 0,
+    81297, 0, 81580, 0, 81863, 1, 82146, 0, 82925, 0, 83066, 2, 83278, 2, 83561, 2,
+    83844, 2, 84198, 1, 84375, 0, 84623, 0, 84906, 0, 85047, 1, 85259, 0, 85542, 0,
+    85825, 0, 86108, 1, 86745, 0, 87028, 1, 87311, 0, 87524, 0, 87807, 0, 88090, 0,
+    88373, 0, 88656, 1, 88868, 1, 89222, 0, 89505, 0, 89788, 0, 90071, 0, 90354, 0,
+    90637, 0, 90920, 1, 91132, 1, 91840, 0, 92123, 0, 92406, 0, 92689, 0, 92901, 0,
+    93255, 1, 93821, 1, 94033, 1, 94316, 1, 94599, 0, 94882, 1, 95802, 0, 96014, 0,
+    96368, 1, 96651, 1, 96792, 0, 97075, 0, 97217, 1, 97642, 0, 97783, 1, 98066, 0,
+    98349, 0, 98915, 0, 99198, 1, 100896, 0, 101108, 0, 101392, 0, 101745, 0, 101958, 0,
+    102241, 0, 102877, 1, 103090, 1, 103373, 1, 103656, 0, 104009, 0, 104575, 1, 104858, 0,
+    105142, 0, 105425, 0, 105708, 0, 105991, 0, 106274, 0, 106557, 0, 106840, 0, 107123, 0,
+    107406, 1, 107689, 1, 107972, 1, 108255, 1, 108538, 2, 108821, 2, 109104, 3, 109387, 2,
+    109670, 2, 109882, 1, 110165, 3, 110448, 3, 110802, 2, 111014, 2, 111297, 2, 111580, 1,
+    111863, 2, 112146, 2, 112429, 3, 112712, 3, 112995, 3, 113278, 2, 113632, 3, 113844, 3,
+    114127, 3, 114410, 2, 114764, 2, 115047, 2, 115330, 2, 115472, 3, 115896, 2, 116179, 2,
+    116462, 2, 117028, 2, 117311, 2, 117594, 2, 117877, 3, 118160, 2, 118443, 2, 118726, 2,
+    118939, 2, 119222, 3, 119505, 3, 119858, 2, 120071, 2, 120354, 2, 120637, 1, 120920, 2,
+    121203, 2, 121486, 3, 121769, 3, 122052, 3, 122335, 2, 122618, 3, 122901, 3, 123184, 3,
+    123467, 2, 123821, 2, 124104, 2, 124387, 2, 124528, 3, 124953, 2, 125236, 2, 125519, 2,
+    126085, 2, 126368, 2, 126651, 2, 126934, 3, 127217, 2, 127500, 2, 127783, 2, 127995, 2,
+    129481, 2, 129764, 2, 130047, 1, 131745, 2, 132028, 2, 132311, 2, 132736, 2, 132877, 3,
+    135708, 2, 135991, 2, 136274, 2, 136557, 2, 136840, 3, 138538, 2, 138821, 3, 139104, 3,
+    139670, 2, 140236, 2, 140802, 2, 141368, 2, 141651, 2, 143632, 1, 143915, 1, 144198, 2,
+    144481, 2, 144764, 3, 145330, 2, 145755, 2, 145896, 3, 164858, 3, 165071, 3, 165354, 3,
+    165637, 3, 165920, 2, 166203, 2, 166486, 2, 166769, 2, 167052, 2, 167335, 3, 167618, 3,
+    167901, 3, 168184, 2, 168467, 3, 168750, 3, 168962, 3, 169104, 2, 169316, 2, 169670, 2,
+    169953, 2, 170236, 2, 170377, 3, 170802, 2, 171085, 2, 171368, 2, 171934, 2, 172217, 2,
+    172500, 2, 172783, 3, 173066, 2, 173349, 2, 173632, 2, 173915, 3, 174127, 3, 174410, 3,
+    174693, 3, 174976, 2, 175259, 2, 175542, 1, 175825, 2, 176108, 2, 176392, 3, 176675, 3,
+    176958, 3, 177241, 2, 177524, 3, 177807, 3, 178090, 3, 178373, 2, 178726, 2, 179009, 2,
+    179292, 2, 179434, 3, 179858, 2, 180142, 2, 180425, 2, 180566, 3, 180991, 2, 182123, 2,
+    182406, 2, 182689, 3, 182901, 1, 183184, 3, 183467, 3, 183821, 3, 184033, 2, 184316, 2,
+    184599, 1, 184882, 2, 185165, 3, 185448, 3, 185731, 3, 186014, 3, 186297, 2, 186651, 3,
+    186863, 3, 187146, 3, 187429, 2, 187783, 2, 188066, 2, 188349, 2, 188491, 3, 188915, 2,
+    189198, 3, 189481, 3, 190047, 2, 190330, 3, 190613, 2, 190896, 3, 191179, 2, 191462, 2,
+    191745, 3, 191958, 3, 192241, 3, 192524, 3, 192877, 3, 193090, 2, 193373, 2, 193656, 1,
+    193939, 2, 194222, 3, 194505, 3, 194788, 3, 195071, 3, 195354, 2, 195637, 3, 195920, 3,
+    196203, 3, 196486, 2, 196840, 2, 197123, 2, 197406, 2, 197547, 3, 197972, 2, 198255, 3,
+    198538, 3, 199104, 2, 199670, 3, 199953, 3, 200236, 3, 200519, 3, 200802, 3, 201085, 3
+]
+
+var RT_N = 440
+
+var ST = {}
+var SND = {}
+var BESTS = {}
+
+var PX = {}
+var PY = {}
+var PVX = {}
+var PVY = {}
+var PL = {}
+var PC = {}
+
+var DIRX = []
+var DIRY = []
+var UNITX = []
+var UNITY = []
+
+var C_TXT = 0
+var C_SUB = 0
+var C_WHITE = 0
+var C_ACC = 0
+var C_DEEP = 0
+var C_BAD = 0
+var C_LINE = 0
+var C_CARD = 0
+var C_SOFT = 0
+
+// ---------------- 基础 ----------------
+
+def lane_cx(i)
+    return GX + i * TW + TW / 2
+
+def clamp01(v)
+    if v < 0.0
+        return 0.0
+    if v > 1.0
+        return 1.0
+    return v
+
+def disc(cv, cx, cy, r, c)
+    var pts = []
+    var i = 0
+    while i < 16
+        arrappend(pts, cx + UNITX[i] * r)
+        arrappend(pts, cy + UNITY[i] * r)
+        i = i + 1
+    igfx.polyf(cv, pts, c)
+    return true
+
+def round_rect(cv, x, y, w, h, r, c)
+    var rr = r
+    if rr * 2 > w
+        rr = w / 2
+    if rr * 2 > h
+        rr = h / 2
+    var xi = int(x)
+    var yi = int(y)
+    var wi = int(w)
+    var hi = int(h)
+    var ri = int(rr)
+    if ri < 1
+        igfx.rect(cv, xi, yi, wi, hi, c)
+        return true
+    igfx.rect(cv, xi + ri, yi, wi - 2 * ri, hi, c)
+    igfx.rect(cv, xi, yi + ri, wi, hi - 2 * ri, c)
+    disc(cv, xi + ri, yi + ri, ri, c)
+    disc(cv, xi + wi - ri, yi + ri, ri, c)
+    disc(cv, xi + ri, yi + hi - ri, ri, c)
+    disc(cv, xi + wi - ri, yi + hi - ri, ri, c)
+    return true
+
+def setup_colors()
+    C_TXT = igfx.rgb(38, 52, 78)
+    C_SUB = igfx.rgb(128, 148, 174)
+    C_WHITE = igfx.rgb(255, 255, 255)
+    C_ACC = igfx.rgb(255, 142, 56)
+    C_DEEP = igfx.rgb(24, 38, 64)
+    C_BAD = igfx.rgb(220, 92, 106)
+    C_LINE = igfx.rgb(210, 226, 244)
+    C_CARD = igfx.rgb(255, 255, 255)
+    C_SOFT = igfx.rgb(242, 247, 253)
+    KEYC = igfx.rgb(255, 0, 255)
+    return true
+
+def setup_songs()
+    S_NAME = []
+    S_BPM = []
+    S_DUR = []
+    S_DENS = []
+    S_TAG = []
+    S_COL = []
+    arrappend(S_NAME, "晴空")
+    arrappend(S_BPM, 112.0)
+    arrappend(S_DUR, 42.0)
+    arrappend(S_DENS, 0.50)
+    arrappend(S_TAG, "轻快 · 入门")
+    arrappend(S_COL, igfx.rgb(72, 182, 236))
+    arrappend(S_NAME, "跳格子")
+    arrappend(S_BPM, 140.0)
+    arrappend(S_DUR, 44.0)
+    arrappend(S_DENS, 0.74)
+    arrappend(S_TAG, "跳跃 · 进阶")
+    arrappend(S_COL, igfx.rgb(255, 168, 52))
+    arrappend(S_NAME, "夜市")
+    arrappend(S_BPM, 172.0)
+    arrappend(S_DUR, 40.0)
+    arrappend(S_DENS, 0.96)
+    arrappend(S_TAG, "热闹 · 挑战")
+    arrappend(S_COL, igfx.rgb(238, 108, 162))
+    arrappend(S_NAME, "怪物之歌")
+    arrappend(S_BPM, 212.0)
+    arrappend(S_DUR, 205.8)
+    arrappend(S_DENS, 0.0)
+    arrappend(S_TAG, "真歌 · 212BPM · 长曲")
+    arrappend(S_COL, igfx.rgb(146, 96, 226))
+    return true
+
+def setup_lanes()
+    LANE_VK = []
+    LANE_COL = []
+    LANE_SOFT = []
+    LANE_TXT = []
+    arrappend(LANE_VK, 68)
+    arrappend(LANE_VK, 70)
+    arrappend(LANE_VK, 74)
+    arrappend(LANE_VK, 75)
+    arrappend(LANE_COL, igfx.rgb(255, 96, 150))
+    arrappend(LANE_COL, igfx.rgb(255, 186, 58))
+    arrappend(LANE_COL, igfx.rgb(62, 200, 216))
+    arrappend(LANE_COL, igfx.rgb(160, 126, 250))
+    arrappend(LANE_SOFT, igfx.rgb(255, 226, 238))
+    arrappend(LANE_SOFT, igfx.rgb(255, 244, 212))
+    arrappend(LANE_SOFT, igfx.rgb(216, 246, 250))
+    arrappend(LANE_SOFT, igfx.rgb(234, 226, 254))
+    arrappend(LANE_TXT, "D")
+    arrappend(LANE_TXT, "F")
+    arrappend(LANE_TXT, "J")
+    arrappend(LANE_TXT, "K")
+    DIRX = []
+    DIRY = []
+    arrappend(DIRX, 1.0)
+    arrappend(DIRY, 0.0)
+    arrappend(DIRX, 0.71)
+    arrappend(DIRY, 0.71)
+    arrappend(DIRX, 0.0)
+    arrappend(DIRY, 1.0)
+    arrappend(DIRX, 0.0 - 0.71)
+    arrappend(DIRY, 0.71)
+    arrappend(DIRX, 0.0 - 1.0)
+    arrappend(DIRY, 0.0)
+    arrappend(DIRX, 0.0 - 0.71)
+    arrappend(DIRY, 0.0 - 0.71)
+    arrappend(DIRX, 0.0)
+    arrappend(DIRY, 0.0 - 1.0)
+    arrappend(DIRX, 0.71)
+    arrappend(DIRY, 0.0 - 0.71)
+    UNITX = []
+    UNITY = []
+    arrappend(UNITX, 1.000)
+    arrappend(UNITY, 0.000)
+    arrappend(UNITX, 0.924)
+    arrappend(UNITY, 0.383)
+    arrappend(UNITX, 0.707)
+    arrappend(UNITY, 0.707)
+    arrappend(UNITX, 0.383)
+    arrappend(UNITY, 0.924)
+    arrappend(UNITX, 0.000)
+    arrappend(UNITY, 1.000)
+    arrappend(UNITX, 0.0 - 0.383)
+    arrappend(UNITY, 0.924)
+    arrappend(UNITX, 0.0 - 0.707)
+    arrappend(UNITY, 0.707)
+    arrappend(UNITX, 0.0 - 0.924)
+    arrappend(UNITY, 0.383)
+    arrappend(UNITX, 0.0 - 1.000)
+    arrappend(UNITY, 0.000)
+    arrappend(UNITX, 0.0 - 0.924)
+    arrappend(UNITY, 0.0 - 0.383)
+    arrappend(UNITX, 0.0 - 0.707)
+    arrappend(UNITY, 0.0 - 0.707)
+    arrappend(UNITX, 0.0 - 0.383)
+    arrappend(UNITY, 0.0 - 0.924)
+    arrappend(UNITX, 0.000)
+    arrappend(UNITY, 0.0 - 1.000)
+    arrappend(UNITX, 0.383)
+    arrappend(UNITY, 0.0 - 0.924)
+    arrappend(UNITX, 0.707)
+    arrappend(UNITY, 0.0 - 0.707)
+    arrappend(UNITX, 0.924)
+    arrappend(UNITY, 0.0 - 0.383)
+    return true
+
+def init_fx()
+    PX = {}
+    PY = {}
+    PVX = {}
+    PVY = {}
+    PL = {}
+    PC = {}
+    var i = 0
+    while i < PMAX
+        PX[i] = 0.0
+        PY[i] = 0.0
+        PVX[i] = 0.0
+        PVY[i] = 0.0
+        PL[i] = 0.0
+        PC[i] = 0
+        i = i + 1
+    return true
+
+// ---------------- 存档 ----------------
+
+def best_path(i)
+    return SAVE_DIR + "wavebeat_" + to_str(i) + ".dat"
+
+def load_bests()
+    var i = 0
+    while i < 4
+        BESTS[i] = 0
+        var p = best_path(i)
+        if fileexists(p)
+            var s = fileread(p)
+            if len(s) > 0
+                BESTS[i] = int(s)
+        i = i + 1
+    return true
+
+def save_best(i, v)
+    BESTS[i] = v
+    filewrite(best_path(i), to_str(v))
+    return true
+
+// ---------------- 音效 ----------------
+
+def init_sfx()
+    iwav.make("wb_l0", "tri", 587.0, 0.075, 0.30)
+    iwav.make("wb_l1", "tri", 740.0, 0.075, 0.30)
+    iwav.make("wb_l2", "tri", 880.0, 0.075, 0.30)
+    iwav.make("wb_l3", "tri", 1175.0, 0.075, 0.30)
+    iwav.make("wb_miss", "saw", 138.0, 0.13, 0.22)
+    iwav.make("wb_go", "tri", 988.0, 0.16, 0.26)
+    SND["mm"] = ffi_open("C:/Windows/System32/winmm.dll")
+    SND["p0"] = ffi_alloc_str(iwav.path_of("wb_l0"))
+    SND["p1"] = ffi_alloc_str(iwav.path_of("wb_l1"))
+    SND["p2"] = ffi_alloc_str(iwav.path_of("wb_l2"))
+    SND["p3"] = ffi_alloc_str(iwav.path_of("wb_l3"))
+    SND["pm"] = ffi_alloc_str(iwav.path_of("wb_miss"))
+    SND["pg"] = ffi_alloc_str(iwav.path_of("wb_go"))
+    return true
+
+def play_ptr(key)
+    var mm = SND["mm"]
+    if mm == none
+        return true
+    var p = SND.get(key)
+    if p == none
+        return true
+    ffi_call(mm, "PlaySoundA",[p, 0, 131073], "bool",["ptr", "int", "int"])
+    return true
+
+def snd_lane(i)
+    if i == 0
+        play_ptr("p0")
+    if i == 1
+        play_ptr("p1")
+    if i == 2
+        play_ptr("p2")
+    if i == 3
+        play_ptr("p3")
+    return true
+
+// ---------------- 真歌播放（winmm MCI） ----------------
+// 5.17 的 mciSendStringA 实际走到宽字符实现，返回串也是 UTF-16：
+// 命令必须先转成 UTF-16 再传，读数时两个字节跳一个字符。
+// 命令缓冲全部在启动时转码一次并复用，播放中只读 position，不新增受控缓冲。
+
+def aud_wbuf(s, width)
+    var src = ffi_alloc_str(s)
+    var dst = ffi_alloc(width * 2 + 8)
+    ffi_call(AUD["k"], "MultiByteToWideChar",[65001, 0, src, 0 - 1, dst, width], "int",["int", "int", "ptr", "int", "ptr", "int"])
+    return dst
+
+def aud_num(buf)
+    // ffi_read_i64 的 offset 参数不生效（永远读缓冲开头），而 ffi_read_str
+    // 每调一次就吃掉一个受控缓冲（128 上限，几秒就崩）。
+    // 所以先把 UTF-16 结果转成 UTF-8，再用 ffi_read_i64 一次读前 8 个字节手工解析：
+    // 8 个 ASCII 字符足够放 6 位毫秒数，且整个过程不新分配任何缓冲。
+    ffi_call(AUD["k"], "WideCharToMultiByte",[65001, 0, buf, 0 - 1, AUD["mb"], 120, 0, 0], "int",["int", "int", "ptr", "int", "ptr", "int", "ptr", "ptr"])
+    var v = ffi_read_i64(AUD["mb"], 0)
+    var n = 0
+    var i = 0
+    while i < 8
+        var b = v % 256
+        v = int(v / 256)
+        if b < 48
+            return n
+        if b > 57
+            return n
+        n = n * 10 + (b - 48)
+        i = i + 1
+    return n
+
+def aud_send(key)
+    var p = AUD.get("c_" + key)
+    if p == none
+        return 0 - 1
+    return ffi_call(AUD["mm"], "mciSendStringW",[p, AUD["rb"], 128, 0], "int",["ptr", "ptr", "int", "addr"])
+
+def aud_cmd(key)
+    aud_send(key)
+    return aud_num(AUD["rb"])
+
+def aud_path()
+    var cands = []
+    arrappend(cands, "music/monster.wav")
+    arrappend(cands, "../music/monster.wav")
+    arrappend(cands, "../../music/monster.wav")
+    arrappend(cands, "Igame/music/monster.wav")
+    var i = 0
+    while i < len(cands)
+        if fileexists(cands[i])
+            return cands[i]
+        i = i + 1
+    return ""
+
+def aud_setup()
+    AUD["k"] = ffi_open("C:/Windows/System32/kernel32.dll")
+    AUD["mm"] = SND["mm"]
+    AUD["rb"] = ffi_alloc(600)
+    AUD["mb"] = ffi_alloc(160)
+    AUD["ok"] = 0
+    AUD["len"] = 0
+    AUD["path"] = aud_path()
+    if AUD["path"] == ""
+        return true
+    AUD["c_open"] = aud_wbuf("open " + AUD["path"] + " type waveaudio alias wbm", 300)
+    AUD["c_len"] = aud_wbuf("status wbm length", 48)
+    AUD["c_pos"] = aud_wbuf("status wbm position", 48)
+    AUD["c_mode"] = aud_wbuf("status wbm mode", 48)
+    AUD["c_play"] = aud_wbuf("play wbm", 24)
+    AUD["c_pause"] = aud_wbuf("pause wbm", 24)
+    AUD["c_resume"] = aud_wbuf("resume wbm", 24)
+    AUD["c_stop"] = aud_wbuf("stop wbm", 24)
+    AUD["c_close"] = aud_wbuf("close wbm", 24)
+    return true
+
+def aud_open()
+    if AUD["path"] == ""
+        return true
+    aud_send("close")
+    AUD["ok"] = 0
+    var r = aud_send("open")
+    if r == 0
+        AUD["ok"] = 1
+        AUD["len"] = aud_cmd("len")
+    return true
+
+def aud_play()
+    if AUD["ok"] == 1
+        aud_send("play")
+    return true
+
+def aud_pause()
+    if AUD["ok"] == 1
+        aud_send("pause")
+    return true
+
+def aud_resume()
+    if AUD["ok"] == 1
+        aud_send("resume")
+    return true
+
+def aud_stop()
+    if AUD["ok"] == 1
+        aud_send("stop")
+        aud_send("close")
+        AUD["ok"] = 0
+    return true
+
+def aud_ms()
+    if AUD["ok"] == 0
+        return 0
+    return aud_cmd("pos")
+
+// ---------------- 背景 ----------------
+
+def bake_bg()
+    BG = igfx.sub(W, H)
+    igfx.vgrad(BG, 0, 470, igfx.rgb(118, 198, 248), igfx.rgb(206, 236, 252), 48)
+    igfx.vgrad(BG, 470, H - 120, igfx.rgb(206, 236, 252), igfx.rgb(255, 246, 222), 34)
+    disc(BG, 812, 66, 96, igfx.rgb(255, 242, 190))
+    disc(BG, 812, 66, 80, igfx.rgb(255, 247, 206))
+    disc(BG, 812, 66, 58, igfx.rgb(255, 251, 224))
+    disc(BG, 812, 66, 34, igfx.rgb(255, 254, 242))
+    var i = 0
+    while i < 2
+        var cx = 66 + i * 744
+        var cy = 462 + i * 66
+        var r = 26
+        disc(BG, cx, cy, r, igfx.rgb(255, 255, 255))
+        disc(BG, cx + r - 5, cy + 8, r - 7, igfx.rgb(255, 255, 255))
+        disc(BG, cx - r + 6, cy + 9, r - 8, igfx.rgb(255, 255, 255))
+        i = i + 1
+    igfx.linew(BG, 0 - 90, 600, 260, 0 - 80, igfx.rgb(255, 250, 226), 40)
+    igfx.linew(BG, 340, 600, 700, 0 - 80, igfx.rgb(255, 250, 226), 26)
+    igfx.linew(BG, 700, 600, 1080, 0 - 80, igfx.rgb(255, 250, 226), 34)
+    igfx.rect(BG, 0, H - 120, W, 120, igfx.rgb(224, 242, 212))
+    igfx.rect(BG, 0, H - 120, W, 3, igfx.rgb(196, 226, 194))
+    i = 0
+    while i < 34
+        var gx = (i * 67) % W
+        var gh = 10 + (i * 17) % 26
+        igfx.rect(BG, gx, H - 120 - gh, 3, gh, igfx.rgb(188, 220, 192))
+        igfx.rect(BG, gx + 6, H - 120 - gh / 2, 3, gh / 2, igfx.rgb(198, 228, 200))
+        i = i + 1
+    return true
+
+def bake_lanes()
+    LANE_BG = igfx.sub(TW * 4, H)
+    igfx.rect(LANE_BG, 0, 0, TW * 4, H, KEYC)
+    var i = 0
+    while i < 4
+        var x = i * TW
+        igfx.rect(LANE_BG, x, 0, TW, H, igfx.rgb(249, 251, 255))
+        igfx.rect(LANE_BG, x, JUDGE_Y + 14, TW, H - JUDGE_Y - 14, igfx.rgb(237, 243, 252))
+        igfx.rect(LANE_BG, x, 0, 2, H, igfx.rgb(220, 232, 246))
+        igfx.rect(LANE_BG, x + TW - 2, 0, 2, H, igfx.rgb(220, 232, 246))
+        igfx.rect(LANE_BG, x + TW / 2 - 1, 0, 2, H, igfx.rgb(238, 245, 252))
+        i = i + 1
+    return true
+
+// ---------------- 谱面 ----------------
+
+def rnd_next()
+    ST["seed"] = (ST["seed"] * 1103515245 + 12345) % 2147483648
+    return ST["seed"] / 2147483648.0
+
+def build_chart(idx)
+    NL = []
+    NT = []
+    NSD = {}
+    if idx == REAL_IDX
+        var r = 0
+        while r < RT_N
+            arrappend(NL, RT[r * 2 + 1])
+            arrappend(NT, RT[r * 2] / 1000.0)
+            NSD[r] = 0
+            r = r + 1
+        ST["total"] = RT_N
+        ST["dur"] = S_DUR[idx]
+        return RT_N
+    var bpm = S_BPM[idx]
+    var dur = S_DUR[idx]
+    var dens = S_DENS[idx]
+    var beat = 60.0 / bpm
+    var step = beat / 4.0
+    var total = int(dur / step)
+    ST["seed"] = 9973 + idx * 7919
+    var last = 0 - 1
+    var i = 0
+    while i < total
+        var on = 0
+        var ph = i % 8
+        if ph == 0
+            on = 1
+        if ph == 4
+            if rnd_next() < 0.84
+                on = 1
+        var r1 = rnd_next()
+        var near = i % 16
+        if near == 7 or near == 15
+            if r1 < dens * 0.80
+                on = 1
+        else
+            if r1 < dens * 0.34
+                on = 1
+        if on == 1
+            var r2 = rnd_next()
+            var ln = int(r2 * 4.0)
+            if ln > 3
+                ln = 3
+            if ln < 0
+                ln = 0
+            if ln == last
+                var r3 = rnd_next()
+                ln = (ln + 1 + int(r3 * 3.0)) % 4
+            last = ln
+            arrappend(NL, ln)
+            arrappend(NT, 2.8 + i * step)
+            NSD[len(NL) - 1] = 0
+        i = i + 1
+    ST["total"] = len(NL)
+    ST["dur"] = dur
+    return len(NL)
+
+// 当前歌曲位置（秒）。程序曲靠帧时间推进，真歌靠 MCI 的播放位置。
+def song_now()
+    if ST["real"] == 1
+        return ST["apt"] + AUD_OFF
+    return ST["t"] - 2.8
+
+def reset_play(idx)
+    ST["song"] = idx
+    ST["state"] = "play"
+    ST["real"] = 0
+    ST["apt"] = 0.0 - LEAD
+    ST["lead"] = 1
+    if idx == REAL_IDX
+        ST["real"] = 1
+        aud_open()
+    else
+        aud_stop()
+    ST["t"] = 0.0
+    ST["cur"] = 0
+    ST["combo"] = 0
+    ST["maxcombo"] = 0
+    ST["perfect"] = 0
+    ST["good"] = 0
+    ST["miss"] = 0
+    ST["score"] = 0
+    ST["wsum"] = 0.0
+    ST["judged"] = 0
+    ST["paused"] = 0
+    ST["pop"] = ""
+    ST["pop_t"] = 0.0
+    ST["pop_c"] = C_TXT
+    ST["f0"] = 0.0
+    ST["f1"] = 0.0
+    ST["f2"] = 0.0
+    ST["f3"] = 0.0
+    ST["acc"] = 1.0
+    ST["grade"] = "D"
+    ST["newrec"] = 0
+    build_chart(idx)
+    return true
+
+// ---------------- 判定 ----------------
+
+def fl_get(i)
+    if i == 0
+        return ST["f0"]
+    if i == 1
+        return ST["f1"]
+    if i == 2
+        return ST["f2"]
+    return ST["f3"]
+
+def fl_set(i, v)
+    if i == 0
+        ST["f0"] = v
+    if i == 1
+        ST["f1"] = v
+    if i == 2
+        ST["f2"] = v
+    if i == 3
+        ST["f3"] = v
+    return true
+
+def advance_cur()
+    var n = len(NL)
+    var i = ST["cur"]
+    while i < n
+        if NSD[i] == 0
+            ST["cur"] = i
+            return i
+        i = i + 1
+    ST["cur"] = n
+    return n
+
+def pop_msg(msg, col)
+    ST["pop"] = msg
+    ST["pop_c"] = col
+    ST["pop_t"] = 0.62
+    return true
+
+def spawn(x, y, col, n)
+    var k = 0
+    while k < n
+        var slot = 0 - 1
+        var j = 0
+        while j < PMAX
+            if PL[j] <= 0.0
+                slot = j
+                break
+            j = j + 1
+        if slot < 0
+            return true
+        var di = int(rnd_next() * 8.0)
+        if di > 7
+            di = 7
+        if di < 0
+            di = 0
+        var sp = 100.0 + rnd_next() * 220.0
+        PX[slot] = x
+        PY[slot] = y
+        PVX[slot] = DIRX[di] * sp
+        PVY[slot] = DIRY[di] * sp - 80.0
+        PL[slot] = 0.40 + rnd_next() * 0.36
+        PC[slot] = col
+        k = k + 1
+    return true
+
+def bonus(combo)
+    var b = combo * 4
+    if b > 200
+        b = 200
+    return b
+
+def hit_lane(lane)
+    var now = song_now()
+    var n = len(NL)
+    var i = ST["cur"]
+    var pick = 0 - 1
+    var bd = 9.0
+    while i < n
+        var d = NT[i] - now
+        if d > HIT_WIN
+            break
+        if NSD[i] == 0
+            if NL[i] == lane
+                var ad = d
+                if ad < 0.0
+                    ad = 0.0 - ad
+                if ad < bd
+                    bd = ad
+                    pick = i
+        i = i + 1
+    if pick < 0
+        return true
+    var col = LANE_COL[lane]
+    var x = lane_cx(lane)
+    var good = 0
+    if bd <= PG_WIN
+        NSD[pick] = 1
+        ST["perfect"] = ST["perfect"] + 1
+        ST["wsum"] = ST["wsum"] + 1.0
+        ST["combo"] = ST["combo"] + 1
+        ST["score"] = ST["score"] + 300 + bonus(ST["combo"])
+        pop_msg("PERFECT", col)
+        fl_set(lane, 1.0)
+        spawn(x, JUDGE_Y - 6, col, 12)
+        good = 1
+    else
+        if bd <= GD_WIN
+            NSD[pick] = 2
+            ST["good"] = ST["good"] + 1
+            ST["wsum"] = ST["wsum"] + 0.55
+            ST["combo"] = ST["combo"] + 1
+            ST["score"] = ST["score"] + 150 + bonus(ST["combo"])
+            pop_msg("GOOD", igfx.rgb(240, 176, 60))
+            fl_set(lane, 0.7)
+            spawn(x, JUDGE_Y - 6, col, 7)
+            good = 1
+    if good == 0
+        return true
+    ST["judged"] = ST["judged"] + 1
+    if ST["combo"] > ST["maxcombo"]
+        ST["maxcombo"] = ST["combo"]
+    snd_lane(lane)
+    return true
+
+def sweep_miss()
+    var now = song_now()
+    var n = len(NL)
+    var i = ST["cur"]
+    var late = 0.0 - HIT_WIN
+    while i < n
+        var d = NT[i] - now
+        if d > 0.6
+            break
+        if NSD[i] == 0
+            if d < late
+                NSD[i] = 3
+                ST["miss"] = ST["miss"] + 1
+                ST["judged"] = ST["judged"] + 1
+                ST["combo"] = 0
+                pop_msg("MISS", C_BAD)
+                play_ptr("pm")
+        i = i + 1
+    advance_cur()
+    return true
+
+// ---------------- 粒子 ----------------
+
+def update_fx(dt)
+    var i = 0
+    while i < PMAX
+        if PL[i] > 0.0
+            PL[i] = PL[i] - dt
+            if PL[i] <= 0.0
+                PL[i] = 0.0
+            else
+                PX[i] = PX[i] + PVX[i] * dt
+                PY[i] = PY[i] + PVY[i] * dt
+                PVY[i] = PVY[i] + 640.0 * dt
+                PVX[i] = PVX[i] * (1.0 - 1.5 * dt)
+        i = i + 1
+    return true
+
+// ---------------- 更新 ----------------
+
+def acc_of()
+    if ST["judged"] < 1
+        return 1.0
+    return ST["wsum"] / ST["judged"]
+
+def grade_of(acc)
+    if acc >= 0.96
+        return "S"
+    if acc >= 0.89
+        return "A"
+    if acc >= 0.78
+        return "B"
+    if acc >= 0.62
+        return "C"
+    return "D"
+
+def finish_song()
+    ST["state"] = "over"
+    aud_stop()
+    var idx = ST["song"]
+    var acc = acc_of()
+    ST["acc"] = acc
+    ST["grade"] = grade_of(acc)
+    ST["newrec"] = 0
+    if ST["score"] > BESTS[idx]
+        save_best(idx, ST["score"])
+        ST["newrec"] = 1
+    return true
+
+def update(dt)
+    ST["t"] = ST["t"] + dt
+    update_fx(dt)
+    if ST["pop_t"] > 0.0
+        ST["pop_t"] = ST["pop_t"] - dt
+    var i = 0
+    while i < 4
+        var f = fl_get(i)
+        if f > 0.0
+            f = f - dt * 4.2
+            if f < 0.0
+                f = 0.0
+            fl_set(i, f)
+        i = i + 1
+    var st = ST["state"]
+    if st == "title"
+        if igfx.pressed(38)
+            ST["sel"] = ST["sel"] - 1
+            if ST["sel"] < 0
+                ST["sel"] = REAL_IDX
+        if igfx.pressed(40)
+            ST["sel"] = ST["sel"] + 1
+            if ST["sel"] > REAL_IDX
+                ST["sel"] = 0
+        if igfx.pressed(32) or igfx.pressed(13)
+            reset_play(ST["sel"])
+            play_ptr("pg")
+        return true
+    if st == "over"
+        if igfx.pressed(32) or igfx.pressed(13)
+            reset_play(ST["song"])
+            play_ptr("pg")
+        return true
+    if st == "play"
+        if igfx.pressed(80)
+            if ST["paused"] == 0
+                ST["paused"] = 1
+                if ST["real"] == 1
+                    aud_pause()
+            else
+                ST["paused"] = 0
+                if ST["real"] == 1
+                    if AUD["ok"] == 1
+                        aud_resume()
+            return true
+        if ST["paused"] == 1
+            return true
+        if ST["real"] == 1
+            if ST["lead"] == 1
+                ST["apt"] = ST["apt"] + dt
+                if ST["apt"] >= 0.0
+                    ST["apt"] = 0.0
+                    ST["lead"] = 0
+                    aud_play()
+            else
+                if AUD["ok"] == 1
+                    ST["apt"] = aud_ms() / 1000.0
+                else
+                    ST["apt"] = ST["apt"] + dt
+        var k = 0
+        while k < 4
+            if igfx.pressed(LANE_VK[k])
+                hit_lane(k)
+            k = k + 1
+        if igfx.click(CV)
+            var m = igfx.mouse(CV)
+            if m["y"] > 300
+                var ln2 = int((m["x"] - GX) / TW)
+                if ln2 >= 0
+                    if ln2 < 4
+                        hit_lane(ln2)
+        sweep_miss()
+        if ST["real"] == 1
+            var ended = 0
+            if AUD["ok"] == 1
+                if AUD["len"] > 1000
+                    if aud_ms() >= AUD["len"] - 160
+                        ended = 1
+            if ended == 1
+                finish_song()
+                return true
+            if song_now() > ST["dur"] + 3.0
+                finish_song()
+        else
+            if song_now() > ST["dur"] + 2.2
+                finish_song()
+    return true
+
+// ---------------- 绘制 ----------------
+
+def draw_note(x, y, lane)
+    var w = TW - 28
+    var h = NOTE_H
+    var col = LANE_COL[lane]
+    var soft = LANE_SOFT[lane]
+    igfx.rect(CV, x - w / 2 - 2, y - h / 2 - 2, w + 4, h + 4, igfx.rgb(198, 214, 234))
+    igfx.rect(CV, x - w / 2, y - h / 2, w, h, col)
+    igfx.rect(CV, x - w / 2, y - h / 2, w, 7, soft)
+    igfx.rect(CV, x - w / 2, y + h / 2 - 3, w, 3, igfx.rgb(214, 228, 246))
+    igfx.rect(CV, x - w / 2 + 7, y - h / 2 + 11, w - 14, 3, igfx.rgb(255, 255, 255))
+    return true
+
+def draw_lane_flash(i)
+    var f = fl_get(i)
+    if f <= 0.0
+        return true
+    var x = GX + i * TW
+    var hh = int(10 + f * 34)
+    igfx.rect(CV, x + 4, JUDGE_Y - hh / 2, TW - 8, hh, LANE_SOFT[i])
+    igfx.rect(CV, x + 4, JUDGE_Y - hh / 2, TW - 8, 3, LANE_COL[i])
+    igfx.rect(CV, x + 4, JUDGE_Y + hh / 2 - 5, TW - 8, 3, LANE_COL[i])
+    return true
+
+def draw_particles()
+    var i = 0
+    while i < PMAX
+        if PL[i] > 0.0
+            var s = int(3 + PL[i] * 11)
+            if s < 2
+                s = 2
+            round_rect(CV, int(PX[i]) - s / 2, int(PY[i]) - s / 2, s, s, 2, PC[i])
+        i = i + 1
+    return true
+
+def draw_judge_line()
+    var x0 = GX - 10
+    var wd = TW * 4 + 20
+    round_rect(CV, x0, JUDGE_Y - 3, wd, 10, 5, C_WHITE)
+    igfx.rect(CV, x0 + 4, JUDGE_Y + 3, wd - 8, 3, igfx.rgb(198, 216, 240))
+    disc(CV, x0 - 16, JUDGE_Y + 2, 9, C_ACC)
+    disc(CV, x0 - 16, JUDGE_Y + 2, 4, C_WHITE)
+    disc(CV, x0 + wd + 16, JUDGE_Y + 2, 9, C_ACC)
+    disc(CV, x0 + wd + 16, JUDGE_Y + 2, 4, C_WHITE)
+    var i = 0
+    while i < 5
+        igfx.rect(CV, GX + i * TW - 1, JUDGE_Y - 16, 2, 12, C_LINE)
+        i = i + 1
+    return true
+
+def draw_hud()
+    var idx = ST["song"]
+    disc(CV, 32, 32, 7, S_COL[idx])
+    igfx.text(CV, 48, 18, S_NAME[idx], 20, true, C_TXT)
+    igfx.text(CV, 26, 50, S_TAG[idx], 12, false, C_SUB)
+    igfx.text(CV, 26, 88, "SCORE", 12, true, C_SUB)
+    igfx.text(CV, 26, 106, to_str(ST["score"]), 34, true, C_TXT)
+    var acc = acc_of()
+    var pct = int(acc * 1000.0)
+    var at = to_str(int(pct / 10)) + "." + to_str(pct % 10) + "%"
+    igfx.text(CV, 26, 154, "准确率 " + at, 13, false, C_SUB)
+    var cm = ST["combo"]
+    if cm > 0
+        var cc = C_TXT
+        if cm >= 30
+            cc = C_ACC
+        igfx.text(CV, 26, 196, to_str(cm), 54, true, cc)
+        igfx.text(CV, 26, 254, "COMBO", 13, true, C_SUB)
+    var rx = 26
+    igfx.text(CV, rx, 306, "PERFECT", 12, false, C_SUB)
+    igfx.text(CV, rx + 96, 298, to_str(ST["perfect"]), 22, true, igfx.rgb(255, 96, 150))
+    igfx.text(CV, rx, 344, "GOOD", 12, false, C_SUB)
+    igfx.text(CV, rx + 96, 336, to_str(ST["good"]), 22, true, igfx.rgb(240, 176, 60))
+    igfx.text(CV, rx, 382, "MISS", 12, false, C_SUB)
+    igfx.text(CV, rx + 96, 374, to_str(ST["miss"]), 22, true, C_BAD)
+    igfx.text(CV, rx, 426, "进度", 12, false, C_SUB)
+    igfx.text(CV, rx, 444, to_str(ST["judged"]) + " / " + to_str(ST["total"]), 15, true, C_TXT)
+    if ST["pop_t"] > 0.0
+        var k = ST["pop_t"] / 0.62
+        var size = int(16 + k * 10)
+        igfx.text_c(CV, W / 2, 556, ST["pop"], size, true, ST["pop_c"])
+    var prog = 0.0
+    if ST["dur"] > 0.0
+        prog = clamp01(song_now() / ST["dur"])
+    round_rect(CV, 40, H - 28, W - 80, 9, 4, igfx.rgb(226, 238, 250))
+    if prog > 0.0
+        round_rect(CV, 40, H - 28, int((W - 80) * prog), 9, 4, S_COL[idx])
+    igfx.text(CV, 40, H - 58, "P 暂停　ESC 退回选曲", 11, false, C_SUB)
+    return true
+
+def draw_play()
+    igfx.blit_key(CV, LANE_BG, GX, 0, KEYC)
+    var i = 0
+    while i < 4
+        var x = lane_cx(i)
+        disc(CV, x, 22, 11, LANE_COL[i])
+        disc(CV, x, 22, 5, C_WHITE)
+        igfx.text_c(CV, x, 42, LANE_TXT[i], 14, true, C_SUB)
+        i = i + 1
+    var now = song_now()
+    var n = len(NL)
+    var j = ST["cur"]
+    var vis = 0
+    while j < n
+        var d = NT[j] - now
+        if d > 2.05
+            break
+        if NSD[j] == 0
+            var y = JUDGE_Y - d * SPEED
+            if y > 0 - 34
+                if y < JUDGE_Y + 18
+                    draw_note(lane_cx(NL[j]), y, NL[j])
+                    vis = vis + 1
+        j = j + 1
+    ST["vis"] = vis
+    draw_judge_line()
+    i = 0
+    while i < 4
+        draw_lane_flash(i)
+        i = i + 1
+    draw_particles()
+    draw_hud()
+    return true
+
+def draw_card(i, y)
+    var sel = 0
+    if ST["sel"] == i
+        sel = 1
+    var x = 190
+    var w = 500
+    var h = 56
+    var bgc = C_SOFT
+    if sel == 1
+        bgc = igfx.rgb(255, 255, 255)
+    round_rect(CV, x, y, w, h, 14, bgc)
+    round_rect(CV, x, y + 8, 6, h - 16, 3, S_COL[i])
+    if sel == 1
+        round_rect(CV, x, y, w, h, 14, C_LINE)
+        round_rect(CV, x + 2, y + 2, w - 4, h - 4, 12, igfx.rgb(255, 255, 255))
+        round_rect(CV, x + 2, y + 2, 4, h - 4, 2, S_COL[i])
+    var bold = false
+    if sel == 1
+        bold = true
+    igfx.text(CV, x + 24, y + 6, S_NAME[i], 22, bold, C_TXT)
+    igfx.text(CV, x + 24, y + 34, S_TAG[i], 12, false, C_SUB)
+    igfx.text(CV, x + w - 118, y + 18, "最高 " + to_str(BESTS[i]), 13, false, C_SUB)
+    return true
+
+def draw_title()
+    round_rect(CV, 150, 62, 580, 636, 30, C_CARD)
+    igfx.text_c(CV, W / 2, 92, "音浪", 88, true, C_DEEP)
+    igfx.text_c(CV, W / 2, 192, "WAVE BEAT", 16, true, igfx.rgb(152, 178, 210))
+    igfx.rect(CV, 330, 224, 220, 2, igfx.rgb(228, 238, 250))
+    igfx.text_c(CV, W / 2, 244, "跟着节拍，把落下来的颜色打成光。", 17, false, C_TXT)
+    igfx.text_c(CV, W / 2, 274, "四条轨道，四种颜色，越快越亮。", 14, false, C_SUB)
+    var i = 0
+    while i < 4
+        draw_card(i, 314 + i * 68)
+        i = i + 1
+    igfx.text_c(CV, W / 2, 604, "↑ ↓ 选曲　空格 开始　ESC 退出", 15, true, C_TXT)
+    igfx.text_c(CV, W / 2, 634, "游戏内 D F J K 打点　P 暂停", 12, false, C_SUB)
+    return true
+
+def grade_color(g)
+    if g == "S"
+        return igfx.rgb(240, 172, 44)
+    if g == "A"
+        return igfx.rgb(84, 188, 148)
+    if g == "B"
+        return igfx.rgb(66, 166, 226)
+    if g == "C"
+        return igfx.rgb(148, 136, 200)
+    return igfx.rgb(158, 168, 182)
+
+def draw_over()
+    round_rect(CV, 150, 62, 580, 636, 30, C_CARD)
+    var idx = ST["song"]
+    disc(CV, W / 2 - 74, 104, 7, S_COL[idx])
+    igfx.text(CV, W / 2 - 56, 92, S_NAME[idx] + " 结束", 20, true, C_SUB)
+    igfx.text_c(CV, W / 2, 130, ST["grade"], 116, true, grade_color(ST["grade"]))
+    igfx.text_c(CV, W / 2, 276, to_str(ST["score"]), 50, true, C_TXT)
+    igfx.text_c(CV, W / 2, 330, "本曲得分", 13, false, C_SUB)
+    round_rect(CV, 190, 356, 500, 116, 16, C_SOFT)
+    igfx.text(CV, 222, 376, "PERFECT", 12, false, C_SUB)
+    igfx.text(CV, 222, 396, to_str(ST["perfect"]), 24, true, igfx.rgb(255, 96, 150))
+    igfx.text(CV, 372, 376, "GOOD", 12, false, C_SUB)
+    igfx.text(CV, 372, 396, to_str(ST["good"]), 24, true, igfx.rgb(240, 176, 60))
+    igfx.text(CV, 522, 376, "MISS", 12, false, C_SUB)
+    igfx.text(CV, 522, 396, to_str(ST["miss"]), 24, true, C_BAD)
+    var pct = int(acc_of() * 1000.0)
+    var at = to_str(int(pct / 10)) + "." + to_str(pct % 10) + "%"
+    igfx.text(CV, 222, 436, "最大连击 " + to_str(ST["maxcombo"]), 13, false, C_SUB)
+    igfx.text(CV, 420, 436, "准确率 " + at, 13, false, C_SUB)
+    if ST["newrec"] == 1
+        igfx.text_c(CV, W / 2, 494, "新纪录！", 26, true, C_ACC)
+    else
+        igfx.text_c(CV, W / 2, 494, "最高分 " + to_str(BESTS[idx]), 17, false, C_SUB)
+    igfx.rect(CV, 330, 534, 220, 2, igfx.rgb(228, 238, 250))
+    igfx.text_c(CV, W / 2, 552, "空格 再来一次", 18, true, C_TXT)
+    igfx.text_c(CV, W / 2, 586, "ESC 回到选曲", 14, false, C_SUB)
+    return true
+
+def draw_pause()
+    round_rect(CV, 250, 292, 380, 158, 24, C_CARD)
+    round_rect(CV, 250, 292, 380, 4, 2, igfx.rgb(214, 228, 246))
+    igfx.text_c(CV, W / 2, 318, "暂停", 38, true, C_TXT)
+    igfx.text_c(CV, W / 2, 372, "P 继续", 16, true, C_TXT)
+    igfx.text_c(CV, W / 2, 402, "ESC 回到选曲 · 这一首还没打完", 12, false, C_SUB)
+    return true
+
+def draw()
+    igfx.blit(CV, BG, 0, 0)
+    var st = ST["state"]
+    if st == "title"
+        draw_title()
+        return true
+    if st == "over"
+        draw_over()
+        return true
+    draw_play()
+    if ST["paused"] == 1
+        draw_pause()
+    return true
+
+// ---------------- 主循环 ----------------
+
+def main()
+    CV = igfx.init(W, H, "音浪 · Wave Beat")
+    if CV == none
+        print("窗口创建失败")
+        return 0
+    setup_colors()
+    setup_songs()
+    setup_lanes()
+    init_fx()
+    load_bests()
+    bake_bg()
+    bake_lanes()
+    init_sfx()
+    aud_setup()
+    ST["state"] = "title"
+    ST["sel"] = 0
+    ST["real"] = 0
+    ST["apt"] = 0.0
+    ST["lead"] = 0
+    ST["t"] = 0.0
+    ST["paused"] = 0
+    ST["pop"] = ""
+    ST["pop_t"] = 0.0
+    ST["f0"] = 0.0
+    ST["f1"] = 0.0
+    ST["f2"] = 0.0
+    ST["f3"] = 0.0
+    ST["score"] = 0
+    ST["combo"] = 0
+    ST["total"] = 0
+    ST["judged"] = 0
+    ST["dur"] = 1.0
+    ST["song"] = 0
+    ST["seed"] = 1
+    ST["acc"] = 1.0
+    ST["grade"] = "D"
+    ST["newrec"] = 0
+    ST["pop_c"] = C_TXT
+    ST["dbg"] = 0.0
+    build_chart(0)
+    print("《音浪》起好了 · 四轨 · D F J K · 真歌《怪物之歌》")
+    var last = clock()
+    while igfx.quit(CV) == false
+        var now = clock()
+        var dt = now - last
+        last = now
+        if dt > 0.1
+            dt = 0.1
+        if dt < 0.0
+            dt = 0.0
+        update(dt)
+        draw()
+        igfx.present(CV)
+        if igfx.pressed(27)
+            if ST["state"] == "title"
+                break
+            ST["state"] = "title"
+            ST["paused"] = 0
+            aud_stop()
+    aud_stop()
+    igfx.close(CV)
+    print("结束")
+    return 0
+
+main()

@@ -1,0 +1,110 @@
+// ImporNet/_selftest_wsload.impor —— WS 并发压测（先起 _ws_load_server.impor 9003 与 _ws_overflow_server.impor 9004）
+//   impor run _selftest_wsload.impor
+import ws
+
+var g_ok = 0
+var g_bad = 0
+
+def main() {
+    print("===== A. 并发吞吐（9003：4 worker / backlog 64 / idle 2000ms）=====")
+    var hs = []
+    var i = 0
+    var tc0 = clock()
+    while i < 4 {
+        var tq = clock()
+        var h = ws.connect("ws://127.0.0.1:9003/load")
+        print("  建第" + to_str(i + 1) + "条耗时 " + to_str(round((clock() - tq) * 1000)) + " ms，累计 " + to_str(round((clock() - tc0) * 1000)) + " ms")
+        if !h["ok"] {
+            print("  第 " + to_str(i + 1) + " 条连接失败：" + h["error"])
+            exit(1)
+        }
+        set hs = arrappend(hs, h)
+        set i = i + 1
+    }
+    print("  4 条连接全部握手成功")
+
+    var rounds = 200
+    var worst = 0.0
+    var bads = [0, 0, 0, 0]
+    var firsts = ["", "", "", ""]
+    var t0 = clock()
+    var r = 0
+    while r < rounds {
+        var k = 0
+        while k < 4 {
+            var t1 = clock()
+            ws.send_text(hs[k], "第" + to_str(r) + "轮@" + to_str(k))
+            var m = ws.recv(hs[k])
+            var dt = (clock() - t1) * 1000
+            if dt > worst {
+                set worst = dt
+            }
+            if m["op"] == 1 and m["text"] == "echo:第" + to_str(r) + "轮@" + to_str(k) {
+                set g_ok = g_ok + 1
+            } else {
+                set g_bad = g_bad + 1
+                set bads[k] = bads[k] + 1
+                if len(firsts[k]) == 0 {
+                    set firsts[k] = "第" + to_str(r) + "轮 op=" + to_str(m["op"]) + " err=" + to_str(m["error"])
+                }
+                if g_bad <= 3 {
+                    print("  错帧：k=" + to_str(k) + " r=" + to_str(r) + " op=" + to_str(m["op"]) + " text=" + to_str(m["text"]) + " err=" + to_str(m["error"]))
+                }
+            }
+            set k = k + 1
+        }
+        set r = r + 1
+    }
+    var total = (clock() - t0) * 1000
+    var n = rounds * 4
+    print("  往返 " + to_str(n) + " 次：对=" + to_str(g_ok) + " 错=" + to_str(g_bad))
+    var z = 0
+    while z < 4 {
+        print("    连接" + to_str(z + 1) + " 错 " + to_str(bads[z]) + " 次，首错 " + firsts[z])
+        set z = z + 1
+    }
+    print("  总耗时 " + to_str(round(total)) + " ms，平均 " + to_str(round(total / n * 1000) / 1000) + " ms/次")
+    if total > 0 {
+        print("  吞吐 " + to_str(round(n / (total / 1000))) + " 次/秒，最慢单次 " + to_str(round(worst)) + " ms")
+    }
+
+    print("  二进制 100 次")
+    var bt0 = clock()
+    var j = 0
+    while j < 100 {
+        ws.send_bin(hs[0], [0, 255, 128, 7, 66])
+        var mb = ws.recv(hs[0])
+        if mb["bytes"] == [0, 255, 128, 7, 66] {
+            set g_ok = g_ok + 1
+        } else {
+            set g_bad = g_bad + 1
+        }
+        set j = j + 1
+    }
+    print("  二进制 100 次耗时 " + to_str(round((clock() - bt0) * 1000)) + " ms")
+
+    var q = 0
+    while q < len(hs) {
+        ws.close_conn(hs[q])
+        set q = q + 1
+    }
+
+    print("===== B. 过载与排队（9004：1 worker / backlog 2 / idle 800ms）=====")
+    var a = ws.connect_with("ws://127.0.0.1:9004/a", [], 1500)
+    print("  第 1 条（独占 worker）：ok=" + to_str(a["ok"]))
+    var b = ws.connect_with("ws://127.0.0.1:9004/b", [], 1500)
+    print("  第 2 条（应排队，等第 1 条被 idle 踢掉）：ok=" + to_str(b["ok"]) + " 错误=" + to_str(b["error"]))
+    var c = ws.connect_with("ws://127.0.0.1:9004/c", [], 1000)
+    print("  第 3 条：ok=" + to_str(c["ok"]) + " 错误=" + to_str(c["error"]))
+    var d = ws.connect_with("ws://127.0.0.1:9004/d", [], 1000)
+    print("  第 4 条（backlog=2，该被内核拒）：ok=" + to_str(d["ok"]) + " 错误=" + to_str(d["error"]))
+
+    print("===== 结果 =====")
+    print("  成功 " + to_str(g_ok) + " / 失败 " + to_str(g_bad))
+    if g_bad > 0 {
+        exit(1)
+    }
+    return 0
+}
+
+main()

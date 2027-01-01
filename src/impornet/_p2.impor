@@ -1,0 +1,6 @@
+import std.http as http
+var r = http.request("GET", "http://127.0.0.1:18080/form?q=hello&name=x", "", "", 30000)
+print("status=" + to_str(r["status"]))
+print("error=" + to_str(r["error"]))
+var r2 = http.request("GET", "http://127.0.0.1:18080/form", "", "", 30000)
+print("plain status=" + to_str(r2["status"]) + " len=" + to_str(len(to_str(r2["body"]))))

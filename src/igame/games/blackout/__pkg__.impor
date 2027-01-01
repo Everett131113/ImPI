@@ -1,0 +1,5 @@
+// 英文包入口："blackout" -> 跳闸
+// 用法：import blackout    或    use(blackout)
+import launcher as lch
+
+lch.play_game("blackout")

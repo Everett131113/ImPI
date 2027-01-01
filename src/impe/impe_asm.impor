@@ -1,0 +1,676 @@
+# impe_asm.impor —— ImPE 的 IR 前端：吃 imporc 的 asm 行
+#
+# 为什么要这一层：
+#   语言本体里的 imporc.impor 把 `asm { ... }` 块编成真机器码（mi_ax_* 那一族），
+#   运行期用 rt_asm_run 丢进一块 RWX 内存里执行。也就是说「asm 行」是编译器里
+#   唯一被明确定义、已经有解析器、已经有编码器、已经有运行时的指令形态。
+#   ImPE 不再自己发明一套 IR，直接吃这层：同一批 asm 行 → 机器码 → PE。
+#   对拍方式：同一段 asm 行，imporc 生成的字节数组与 ImPE 发射的字节逐字节相同。
+#
+# 与 imporc 的差别只有三处，都是"PE 里没有运行期"造成的：
+#   1. 序言：imporc 的运行期往内存头 6 字节里补 `mov r10, <槽数组>`；
+#      ImPE 自己发 `push rbp / mov rbp,rsp / sub rsp,frame / mov r10,rsp`，
+#      槽基址就是栈，不需要任何运行期配合。
+#   2. 收尾：imporc 补 `pop rdi / pop rsi / pop rbx / ret`（它保护了三个 scratch）；
+#      ImPE 只发 `add rsp,frame / pop rbp`，把栈还原后交回调用者，rax 留结果。
+#   3. 槽分配：imporc 的 mi_ax_slot 用 ",名字=" 去查表，而第一笔登记没有前导逗号，
+#      所以**第一个被登记的变量第二次出现时会被重新分配一个槽**（写进槽 0、读到的
+#      却是槽 1）。ImPE 按名字查全表，同一个名字永远同一个槽。这是有意不同，
+#      ircheck 里专门钉了一条。
+#
+# 指令集（与 imporc 一致）：nop / ret / mov / add / sub / cmp / xor / and / or /
+#   inc / dec / imul / shl / shr / jmp / je(jz) / jne(jnz) / jg / jge / jl / jle
+# 明确不接：cpuid / rdtsc / syscall / push / pop / lea（imporc 那边同样没实现或另有语义）
+#
+# 操作数四类，和 imporc 的 mi_ax_kind 完全对齐：
+#   reg  寄存器名（rax..r15，含 eax..edi 别名，一律按 64 位编码）
+#   imm  数字（可带负号）
+#   mem  变量名 → 槽，落在 [r10 + 槽号*8]
+#   ind  [寄存器] → 取址
+# r10 是槽基址，asm 行里别拿它当 scratch。
+
+import impe
+
+# 模块级全局必须集中在最前面（函数里 set 未声明全局 → E1008）
+var ASM_SLOTN = []
+var ASM_LABELN = []
+var ASM_LABELP = []
+var ASM_FIXN = []
+var ASM_FIXP = []
+var ASM_ERRN = []
+var ASM_FRAME = 0
+
+var REGNAME = ["rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15", "eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"]
+var REGNUM = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7]
+
+
+def asm_version() -> str
+    return "0.4.0"
+
+
+export asm_version
+
+
+# ============ 1. 小工具 ============
+
+def asm_trim(s) -> str
+    # 只裁空格：imporc 的扫描器把 token 用单空格拼行，操作数里留下的就是空格
+    var n = len(s)
+    var a = 0
+    var b = n
+    while a < b
+        if strcut(s, a, a + 1) != " "
+            break
+        set a = a + 1
+    while b > a
+        if strcut(s, b - 1, b) != " "
+            break
+        set b = b - 1
+    return strcut(s, a, b)
+
+
+export asm_trim
+
+
+def asm_reg(s) -> int
+    # 寄存器号；不认识的返回 -1。32 位别名一律折成 64 位（与 imporc 的 mi_areg 同）
+    var i = 0
+    var hit = 0 - 1
+    while i < len(REGNAME)
+        if REGNAME[i] == s
+            set hit = REGNUM[i]
+        set i = i + 1
+    return hit
+
+
+export asm_reg
+
+
+def asm_kind(s) -> str
+    if len(s) == 0
+        return ""
+    if strcut(s, 0, 1) == "["
+        return "ind"
+    if asm_reg(s) >= 0
+        return "reg"
+    if strfind("0123456789-", strcut(s, 0, 1)) >= 0
+        return "imm"
+    return "mem"
+
+
+export asm_kind
+
+
+def asm_ind(s) -> int
+    # "[rax]" → 寄存器号；不合法返回 -1
+    var n = len(s)
+    if n < 3
+        return 0 - 1
+    if strcut(s, 0, 1) != "["
+        return 0 - 1
+    if strcut(s, n - 1, n) != "]"
+        return 0 - 1
+    return asm_reg(asm_trim(strcut(s, 1, n - 1)))
+
+
+export asm_ind
+
+
+def asm_num(s) -> int
+    if asm_kind(s) == "imm"
+        return to_num(s)
+    return 0
+
+
+export asm_num
+
+
+def asm_space_of(s) -> int
+    # 第一个空格/制表符的位置
+    var n = len(s)
+    var i = 0
+    while i < n
+        var c = strcut(s, i, i + 1)
+        if c == " " or c == "\t"
+            return i
+        set i = i + 1
+    return 0 - 1
+
+
+export asm_space_of
+
+
+# ============ 2. 字节发射（照 imporc 的 mi_p1/mi_p32/mi_p64 逐式对齐） ============
+
+def asm_p1(b)
+    impe.em(b)
+
+
+export asm_p1
+
+
+def asm_p32(v)
+    var n = v
+    if n < 0
+        set n = n + 4294967296
+    impe.em(n % 256)
+    var r1 = int(n / 256)
+    impe.em(r1 % 256)
+    var r2 = int(r1 / 256)
+    impe.em(r2 % 256)
+    var r3 = int(r2 / 256)
+    impe.em(r3 % 256)
+
+
+export asm_p32
+
+
+def asm_p64(v)
+    var n = v
+    var k = 0
+    while k < 8
+        var b = ((n % 256) + 256) % 256
+        impe.em(b)
+        set n = int(n / 256)
+        set k = k + 1
+
+
+export asm_p64
+
+
+def asm_rex(r, b)
+    # REX.W=1；r=1 表示 reg 字段 ≥8，b=1 表示 rm/base 字段 ≥8（与 mi_rex 同：72+4r+b）
+    impe.em(72 + r * 4 + b)
+
+
+export asm_rex
+
+
+def asm_mrm(mod, reg, rm)
+    impe.em(mod * 64 + (reg % 8) * 8 + (rm % 8))
+
+
+export asm_mrm
+
+
+def asm_mrm_ind(reg, base)
+    # [base] 的 modrm；rbp/r13（base%8==5）没有 mod=00 形态，必须走 disp8=0
+    if base % 8 == 5
+        asm_mrm(1, reg, base)
+        impe.em(0)
+    else
+        asm_mrm(0, reg, base)
+
+
+export asm_mrm_ind
+
+
+def asm_ind_len(base) -> int
+    if base % 8 == 5
+        return 4
+    return 3
+
+
+export asm_ind_len
+
+
+# ============ 3. 槽与标签 ============
+
+def asm_slot_of(name) -> int
+    var i = 0
+    var hit = 0 - 1
+    while i < len(ASM_SLOTN)
+        if ASM_SLOTN[i] == name
+            set hit = i
+        set i = i + 1
+    return hit
+
+
+export asm_slot_of
+
+
+def asm_slot(name) -> int
+    var got = asm_slot_of(name)
+    if got >= 0
+        return got
+    set ASM_SLOTN = ASM_SLOTN + [name]
+    return len(ASM_SLOTN) - 1
+
+
+export asm_slot
+
+
+def asm_slot_count() -> int
+    return len(ASM_SLOTN)
+
+
+export asm_slot_count
+
+
+def asm_label_pos(name) -> int
+    var i = 0
+    var hit = 0 - 1
+    while i < len(ASM_LABELN)
+        if ASM_LABELN[i] == name
+            set hit = ASM_LABELP[i]
+        set i = i + 1
+    return hit
+
+
+export asm_label_pos
+
+
+def asm_fix(lbl) -> int
+    # 先占 4 字节，等 asm_end 再算 rel32
+    var p = impe.here()
+    impe.em(0)
+    impe.em(0)
+    impe.em(0)
+    impe.em(0)
+    set ASM_FIXN = ASM_FIXN + [lbl]
+    set ASM_FIXP = ASM_FIXP + [p]
+    return 1
+
+
+export asm_fix
+
+
+def asm_errors() -> list
+    return ASM_ERRN
+
+
+export asm_errors
+
+
+# ============ 4. 序言 / 收尾 ============
+
+def asm_begin(nslots)
+    set ASM_SLOTN = []
+    set ASM_LABELN = []
+    set ASM_LABELP = []
+    set ASM_FIXN = []
+    set ASM_FIXP = []
+    set ASM_ERRN = []
+    var f = 128 + nslots * 8
+    var pad = (16 - f % 16) % 16
+    set ASM_FRAME = f + pad
+    impe.em(85)
+    impe.emq([72, 137, 229])
+    impe.emq([72, 129, 236])
+    asm_p32(ASM_FRAME)
+    # mov r10, rsp  —— 48 89 E0 那种写法是 mov r8,r12，别抄错：
+    #   reg 字段放 r10（reg=010 + REX.R），rm 放 rsp（100，REX.B=0）
+    #   → REX = 4C，modrm = 11 010 100 = D4，即 4C 89 D4。
+    impe.emq([73, 137, 226])
+    return ASM_FRAME
+
+
+export asm_begin
+
+
+def asm_end() -> int
+    impe.emq([72, 129, 196])
+    asm_p32(ASM_FRAME)
+    impe.em(93)
+    var i = 0
+    while i < len(ASM_FIXN)
+        var tgt = asm_label_pos(ASM_FIXN[i])
+        if tgt < 0
+            set ASM_ERRN = ASM_ERRN + ["跳转目标不存在: " + ASM_FIXN[i]]
+        else
+            impe.relto(ASM_FIXP[i], tgt)
+        set i = i + 1
+    return len(ASM_ERRN)
+
+
+export asm_end
+
+
+# ============ 5. 一条指令 ============
+
+def asm_do_label(name) -> int
+    set ASM_LABELN = ASM_LABELN + [name]
+    set ASM_LABELP = ASM_LABELP + [impe.here()]
+    return 1
+
+
+export asm_do_label
+
+
+def asm_aline(line) -> int
+    # 解析并编码一行；空行/注释返回 0
+    var s = asm_trim(line)
+    var n = len(s)
+    if n == 0
+        return 0
+    if strcut(s, 0, 1) == ";" or strcut(s, 0, 1) == "#"
+        return 0
+    if strcut(s, n - 1, n) == ":"
+        return asm_do_label(asm_trim(strcut(s, 0, n - 1)))
+    var sp = asm_space_of(s)
+    var op = s
+    var rest = ""
+    if sp >= 0
+        set op = strcut(s, 0, sp)
+        set rest = asm_trim(strcut(s, sp + 1, n))
+    var o1 = rest
+    var o2 = ""
+    var cm = strfind(rest, ",")
+    if cm >= 0
+        set o1 = asm_trim(strcut(rest, 0, cm))
+        set o2 = asm_trim(strcut(rest, cm + 1, len(rest)))
+    return asm_encode(op, o1, o2)
+
+
+export asm_aline
+
+
+def asm_encode(op, o1, o2) -> int
+    var k1 = asm_kind(o1)
+    var k2 = asm_kind(o2)
+    if op == "nop"
+        impe.em(144)
+        return 1
+    if op == "ret"
+        impe.em(195)
+        return 1
+    # ---- 跳转：一律 rel32 ----
+    if op == "jmp"
+        impe.em(233)
+        return asm_fix(o1)
+    if op == "je" or op == "jz"
+        impe.emq([15, 132])
+        return asm_fix(o1)
+    if op == "jne" or op == "jnz"
+        impe.emq([15, 133])
+        return asm_fix(o1)
+    if op == "jg"
+        impe.emq([15, 143])
+        return asm_fix(o1)
+    if op == "jge"
+        impe.emq([15, 141])
+        return asm_fix(o1)
+    if op == "jl"
+        impe.emq([15, 140])
+        return asm_fix(o1)
+    if op == "jle"
+        impe.emq([15, 142])
+        return asm_fix(o1)
+    # ---- inc / dec ----
+    if op == "inc" or op == "dec"
+        if k1 != "reg"
+            return asm_bad(op, o1)
+        var dr = asm_reg(o1)
+        if dr < 0
+            return asm_bad(op, o1)
+        var hi = int(dr / 8)
+        asm_rex(0, hi)
+        impe.em(255)
+        var ext = 0
+        if op == "dec"
+            set ext = 1
+        asm_mrm(3, ext, dr)
+        return 1
+    # ---- mov ----
+    if op == "mov" or op == "movq" or op == "set"
+        return asm_mov(o1, o2, k1, k2)
+    # ---- 二目运算 ----
+    if op == "add" or op == "sub" or op == "cmp" or op == "xor" or op == "and" or op == "or"
+        return asm_alu(op, o1, o2, k1, k2)
+    # ---- 移位：只支持 reg, imm ----
+    if op == "shl" or op == "shr"
+        if k1 != "reg" or k2 != "imm"
+            return asm_bad(op, o1)
+        var sd = asm_reg(o1)
+        if sd < 0
+            return asm_bad(op, o1)
+        var shi = int(sd / 8)
+        asm_rex(0, shi)
+        impe.em(193)
+        var sext = 4
+        if op == "shr"
+            set sext = 5
+        asm_mrm(3, sext, sd)
+        impe.em(asm_num(o2) % 256)
+        return 1
+    # ---- 乘：只支持 reg, ... ----
+    if op == "imul" or op == "mul"
+        return asm_imul(op, o1, o2, k1, k2)
+    return asm_bad(op, o1)
+
+
+export asm_encode
+
+
+def asm_bad(op, o1) -> int
+    set ASM_ERRN = ASM_ERRN + ["编不出来的指令: " + op + " " + o1]
+    return 0
+
+
+export asm_bad
+
+
+def asm_mov(o1, o2, k1, k2) -> int
+    if k1 == "reg"
+        var md = asm_reg(o1)
+        if md < 0
+            return asm_bad("mov", o1)
+        var mh = int(md / 8)
+        if k2 == "reg"
+            var sr = asm_reg(o2)
+            if sr < 0
+                return asm_bad("mov", o2)
+            asm_rex(int(sr / 8), mh)
+            impe.em(137)
+            asm_mrm(3, sr, md)
+            return 1
+        if k2 == "imm"
+            asm_rex(0, mh)
+            impe.em(184 + md % 8)
+            asm_p64(asm_num(o2))
+            return 1
+        if k2 == "mem"
+            # 73 139 <reg> 2 disp32：base 字段填 rdx，靠 REX.B 变成 r10
+            var ms = asm_slot(o2)
+            asm_rex(mh, 1)
+            impe.em(139)
+            asm_mrm(2, md, 2)
+            asm_p32(ms * 8)
+            return 1
+        if k2 == "ind"
+            var ib = asm_ind(o2)
+            if ib < 0
+                return asm_bad("mov", o2)
+            asm_rex(mh, int(ib / 8))
+            impe.em(139)
+            asm_mrm_ind(md, ib)
+            return 1
+        return asm_bad("mov", o2)
+    if k1 == "mem" and k2 == "reg"
+        var ms2 = asm_slot(o1)
+        var s2 = asm_reg(o2)
+        if s2 < 0
+            return asm_bad("mov", o2)
+        asm_rex(int(s2 / 8), 1)
+        impe.em(137)
+        asm_mrm(2, s2, 2)
+        asm_p32(ms2 * 8)
+        return 1
+    if k1 == "ind" and k2 == "reg"
+        var ib2 = asm_ind(o1)
+        var s3 = asm_reg(o2)
+        if ib2 < 0 or s3 < 0
+            return asm_bad("mov", o1)
+        asm_rex(int(s3 / 8), int(ib2 / 8))
+        impe.em(137)
+        asm_mrm_ind(s3, ib2)
+        return 1
+    if k1 == "ind" and k2 == "imm"
+        var ib3 = asm_ind(o1)
+        if ib3 < 0
+            return asm_bad("mov", o1)
+        asm_rex(0, int(ib3 / 8))
+        impe.em(199)
+        asm_mrm_ind(0, ib3)
+        asm_p32(asm_num(o2))
+        return 1
+    return asm_bad("mov", o1)
+
+
+export asm_mov
+
+
+def asm_alu(op, o1, o2, k1, k2) -> int
+    # alop：reg,reg 用 op→r/m 形态；almr：reg,mem|ind 用 r→r/m 形态；ext：立即数组号
+    var alop = 1
+    var almr = 3
+    var ext = 0
+    if op == "sub"
+        set alop = 41
+        set almr = 43
+        set ext = 5
+    if op == "cmp"
+        set alop = 57
+        set almr = 59
+        set ext = 7
+    if op == "xor"
+        set alop = 49
+        set almr = 51
+        set ext = 6
+    if op == "and"
+        set alop = 33
+        set almr = 35
+        set ext = 4
+    if op == "or"
+        set alop = 9
+        set almr = 11
+        set ext = 1
+    if k1 == "reg"
+        var ad = asm_reg(o1)
+        if ad < 0
+            return asm_bad(op, o1)
+        var adh = int(ad / 8)
+        if k2 == "reg"
+            var ar = asm_reg(o2)
+            if ar < 0
+                return asm_bad(op, o2)
+            asm_rex(int(ar / 8), adh)
+            impe.em(alop)
+            asm_mrm(3, ar, ad)
+            return 1
+        if k2 == "imm"
+            asm_rex(0, adh)
+            impe.em(129)
+            asm_mrm(3, ext, ad)
+            asm_p32(asm_num(o2))
+            return 1
+        if k2 == "mem"
+            var as1 = asm_slot(o2)
+            asm_rex(adh, 1)
+            impe.em(almr)
+            asm_mrm(2, ad, 2)
+            asm_p32(as1 * 8)
+            return 1
+        if k2 == "ind"
+            var ab = asm_ind(o2)
+            if ab < 0
+                return asm_bad(op, o2)
+            asm_rex(adh, int(ab / 8))
+            impe.em(almr)
+            asm_mrm_ind(ad, ab)
+            return 1
+        return asm_bad(op, o2)
+    if k1 == "mem" and k2 == "reg"
+        if op == "cmp"
+            return asm_bad(op, o1)
+        var as2 = asm_slot(o1)
+        var a2 = asm_reg(o2)
+        if a2 < 0
+            return asm_bad(op, o2)
+        asm_rex(int(a2 / 8), 1)
+        impe.em(alop)
+        asm_mrm(2, a2, 2)
+        asm_p32(as2 * 8)
+        return 1
+    if k1 == "ind" and k2 == "reg"
+        if op == "cmp"
+            return asm_bad(op, o1)
+        var ib4 = asm_ind(o1)
+        var a3 = asm_reg(o2)
+        if ib4 < 0 or a3 < 0
+            return asm_bad(op, o1)
+        asm_rex(int(a3 / 8), int(ib4 / 8))
+        impe.em(alop)
+        asm_mrm_ind(a3, ib4)
+        return 1
+    return asm_bad(op, o1)
+
+
+export asm_alu
+
+
+def asm_imul(op, o1, o2, k1, k2) -> int
+    if k1 != "reg"
+        return asm_bad(op, o1)
+    var id = asm_reg(o1)
+    if id < 0
+        return asm_bad(op, o1)
+    var idh = int(id / 8)
+    if k2 == "reg"
+        var ir = asm_reg(o2)
+        if ir < 0
+            return asm_bad(op, o2)
+        asm_rex(int(ir / 8), idh)
+        impe.emq([15, 175])
+        asm_mrm(3, id, ir)
+        return 1
+    if k2 == "imm"
+        asm_rex(idh, idh)
+        impe.em(105)
+        asm_mrm(3, id, id)
+        asm_p32(asm_num(o2))
+        return 1
+    if k2 == "mem"
+        var is1 = asm_slot(o2)
+        asm_rex(idh, 1)
+        impe.emq([15, 175])
+        asm_mrm(2, id, 2)
+        asm_p32(is1 * 8)
+        return 1
+    if k2 == "ind"
+        var ib5 = asm_ind(o2)
+        if ib5 < 0
+            return asm_bad(op, o2)
+        asm_rex(idh, int(ib5 / 8))
+        impe.emq([15, 175])
+        asm_mrm_ind(id, ib5)
+        return 1
+    return asm_bad(op, o2)
+
+
+export asm_imul
+
+
+# ============ 6. 整块 ============
+
+def asm_block(nslots, lines) -> int
+    asm_begin(nslots)
+    var i = 0
+    while i < len(lines)
+        asm_aline(lines[i])
+        set i = i + 1
+    return asm_end()
+
+
+export asm_block
+
+
+def asm_compile(nslots, lines, path) -> int
+    # 组装 + 写出 PE，一步到位。返回写出的字节数（0 表示拒写）
+    var bad = asm_block(nslots, lines)
+    if bad > 0
+        return 0
+    return impe.write_exe(path)
+
+
+export asm_compile

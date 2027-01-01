@@ -1,0 +1,5 @@
+// 英文包入口："rogue" -> 地牢远征
+// 用法：import rogue    或    use(rogue)
+import launcher as lch
+
+lch.play_game("rogue")

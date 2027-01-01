@@ -1,0 +1,3 @@
+import cimpor
+var r = cimpor.cat("_nope_a9z.txt", "_nope_b9z.txt")
+print("got [" + r + "]")

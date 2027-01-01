@@ -1,0 +1,9 @@
+// 递归基准：函数调用是 Impor 原生最弱的一段，倍率远低于整数循环
+import cimpor
+
+def fib(n)
+    if n < 2
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+print(fib(30))

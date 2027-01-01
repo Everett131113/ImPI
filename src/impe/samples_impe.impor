@@ -1,0 +1,159 @@
+# samples_impe.impor —— ImPE 的样例程序：一个 exe 里跑八件事
+#
+# demo 和 selfcheck 共用这一份，免得两处各写一遍程序、改一处忘另一处。
+# 输出顺序固定为：
+#   5050        1..100 循环累加
+#   3628800     迭代阶乘 fact(10)
+#   55          递归斐波那契 fib(10)
+#   -24         地板除 (-700) / 30
+#   20          地板取模 (-700) % 30
+#   -19         地板取模 701 % (-30)
+#   7           字符串变量的长度（"ImPE M2" 七个字节）
+#   ImPE M2     字符串变量本身
+#   ImPE M2     赋值后的那个副本（证明 str_copy 通）
+#   4321        相等比较为真（1 + 4320，故意错开数字好认）
+#   4320        相等比较为假（0 + 4320）
+#
+# 后三个数是拿来证"语义和 Impor 一致"的：C 的 / 和 % 会给出 -23 / -10 / 11，
+# Impor 的地板语义给出 -24 / 20 / -19。差额就是修正量。
+
+import impe
+
+
+def build_all() -> int
+    impe.reset()
+    impe.op_begin_n(10)
+
+    # ---- 1..100 累加 → slot0 ----
+    impe.op_int(0)
+    impe.op_set(0)
+    impe.op_int(1)
+    impe.op_set(1)
+    var l_sum = impe.label()
+    impe.op_slot(1)
+    impe.op_cmp_int(100)
+    var j_sum = impe.op_jg(0)
+    impe.op_slot(0)
+    impe.op_add_slot(1)
+    impe.op_set(0)
+    impe.op_inc(1)
+    impe.op_jmp(l_sum)
+    var a_sum = impe.label()
+    impe.relto(j_sum, a_sum)
+
+    # ---- fact(10) → slot2 ----
+    impe.op_args_open(1)
+    impe.op_int(10)
+    impe.op_arg_put(0)
+    impe.op_args_close(1)
+    impe.op_call("fact", 1)
+    impe.op_set(2)
+
+    # ---- fib(10) → slot3 ----
+    impe.op_args_open(1)
+    impe.op_int(10)
+    impe.op_arg_put(0)
+    impe.op_args_close(1)
+    impe.op_call("fib", 1)
+    impe.op_set(3)
+
+    # ---- 前三行 ----
+    impe.op_slot(0)
+    impe.op_print_rax()
+    impe.op_slot(2)
+    impe.op_print_rax()
+    impe.op_slot(3)
+    impe.op_print_rax()
+
+    # ---- 地板除 / 地板取模 ----
+    impe.op_int(0 - 700)
+    impe.op_div_int(30)
+    impe.op_print_rax()
+    impe.op_int(0 - 700)
+    impe.op_mod_int(30)
+    impe.op_print_rax()
+    impe.op_int(701)
+    impe.op_mod_int(0 - 30)
+    impe.op_print_rax()
+
+    # ---- 字符串变量 ----
+    impe.op_str_at(4, 5, "ImPE M2")
+    impe.op_str_len(5, 1)
+    impe.op_slot(1)
+    impe.op_print_rax()
+    impe.op_print_strvar(4, 5)
+
+    # ---- 赋值：把 4/5 搬进 6/7，再打一遍 ----
+    impe.op_str_copy(4, 5, 6, 7)
+    impe.op_print_strvar(6, 7)
+
+    # ---- 相等：同一个串应当为 1，换一个末位应当为 0 ----
+    # 判据不直接打 0/1（太容易和别的数字撞），一律 +4320 再打：
+    #   eq(4/5, 6/7) = 1 → 4321    eq(4/5, 8/9) = 0 → 4320
+    impe.op_str_at(8, 9, "ImPE M3")
+    impe.op_str_eq(4, 5, 6, 7)
+    impe.op_add_int(4320)
+    impe.op_print_rax()
+    impe.op_str_eq(4, 5, 8, 9)
+    impe.op_add_int(4320)
+    impe.op_print_rax()
+
+    impe.op_exit(0)
+    impe.op_end()
+
+    # ---- fact(n)：迭代阶乘 ----
+    impe.fn_begin("fact")
+    impe.op_begin_n(3)
+    impe.op_param(0, 2)
+    impe.op_int(1)
+    impe.op_set(0)
+    impe.op_int(2)
+    impe.op_set(1)
+    var f_loop = impe.label()
+    impe.op_slot(1)
+    impe.op_cmp_slot(2)
+    var f_done = impe.op_jg(0)
+    impe.op_slot(0)
+    impe.op_mul_slot(1)
+    impe.op_set(0)
+    impe.op_inc(1)
+    impe.op_jmp(f_loop)
+    var f_after = impe.label()
+    impe.relto(f_done, f_after)
+    impe.op_slot(0)
+    impe.op_end()
+
+    # ---- fib(n)：递归斐波那契 ----
+    impe.fn_begin("fib")
+    impe.op_begin_n(3)
+    impe.op_param(0, 0)
+    impe.op_slot(0)
+    impe.op_cmp_int(2)
+    var b_else = impe.op_jge(0)
+    impe.op_slot(0)
+    impe.op_end()
+    var b_else_at = impe.label()
+    impe.relto(b_else, b_else_at)
+    impe.op_args_open(1)
+    impe.op_slot(0)
+    impe.op_sub_int(1)
+    impe.op_arg_put(0)
+    impe.op_args_close(1)
+    impe.op_call("fib", 1)
+    impe.op_set(1)
+    impe.op_args_open(1)
+    impe.op_slot(0)
+    impe.op_sub_int(2)
+    impe.op_arg_put(0)
+    impe.op_args_close(1)
+    impe.op_call("fib", 1)
+    impe.op_set(2)
+    impe.op_slot(1)
+    impe.op_add_slot(2)
+    impe.op_end()
+
+    impe.fn_link()
+    return impe.code_len()
+
+
+export build_all

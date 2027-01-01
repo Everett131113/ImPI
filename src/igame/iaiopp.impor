@@ -1,0 +1,212 @@
+// Igame/iaiopp.impor —— Igame 的 AI 对手层（IAI 训练出来的着法评分）
+//
+// 三个角色分清楚，别混：
+//   ImporML（ImporWorkAI\lib）\iwa_*  训练用的数学内核（张量/自动求导/Adam/损失）
+//   Igame\ai\train_xq.impor   离线训练脚本：调 IAI 训一个 93→H→1 的二分类网络，
+//                             学「走完这一步，这颗子会不会被对方反吃」，产出 ai/xq_score.json
+//   本文件                     在线推理：只做前向，纯算术，不 import IAI
+//
+// 为什么推理不复用 IAI 的通用张量：iwa_core 每层都建对象，93→8→1 一次前向要造
+// 上百个临时对象；这里权重是扁平数组 + 手写双循环，数学等价但快一个数量级。
+// 训练必须走 IAI（真要梯度），推理不值得。
+//
+// 权重格式（ai/xq_score.json，全部扁平数组）：
+//   n=93, h=隐含层宽, w1=[h*n]（行优先）, b1=[h], w2=[h], b2
+//   （json 里另有 kind="risk_bce"/mean/std/samples/acc，是给人和脚本看的元数据，加载时不读）
+//   logit = b2 + Σ w2[j]·tanh(b1[j] + Σ w1[j*n+i]·x[i])
+//   概率 = risk_of(logit) = 0.5 + 0.5·tanh(logit/2)（Impor 没有内建 exp）
+
+import std.json as json
+
+var M = {
+    "ready": false,
+    "path": "ai/xq_score.json",
+    "n": 90,
+    "h": 0,
+    "w1": [],
+    "b1": [],
+    "w2": [],
+    "b2": 0.0,
+    "mean": 0.0,
+    "std": 1.0,
+    "why": ""
+}
+
+export def version()
+    return "0.1.0"
+
+// 载入权重。path 为空用默认 ai/xq_score.json（相对进程 cwd = Igame 根）
+export def load(path)
+    var p = path
+    if len(p) == 0
+        set p = M["path"]
+    else
+        set M["path"] = p
+    if fileexists(p) == false
+        set M["why"] = "权重文件不存在：" + p + "（先跑 ai\train_xq.impor）"
+        return false
+    var raw = json.try_parse(fileread(p))
+    if raw == none
+        set M["why"] = "权重文件不是合法 JSON：" + p
+        return false
+    M["n"] = raw["n"]
+    M["h"] = raw["h"]
+    M["w1"] = raw["w1"]
+    M["b1"] = raw["b1"]
+    M["w2"] = raw["w2"]
+    M["b2"] = raw["b2"]
+    M["mean"] = raw["mean"]
+    M["std"] = raw["std"]
+    M["ready"] = true
+    set M["why"] = ""
+    return true
+
+export def ready()
+    return M["ready"]
+
+export def why()
+    return M["why"]
+
+export def info()
+    return {
+        "ready": M["ready"],
+        "path": M["path"],
+        "n": M["n"],
+        "h": M["h"],
+        "why": M["why"]
+    }
+
+// tanh 的有理近似：Impor 没有内建 exp，且 exp 的实现（iwa_math）要跨模块调用。
+// 最大误差约 0.02，在「给着法排个序」的用途里完全够；换成精确 tanh 对棋力无可测影响。
+def _tanh(z)
+    // 先夹到 [-4,4]：Padé 近似在区间外会退化成线性，不夹住饱和行为就不对
+    var t = z
+    if t > 4.0
+        set t = 4.0
+    if t < 0.0 - 4.0
+        set t = 0.0 - 4.0
+    var z2 = t * t
+    return t * (27.0 + z2) / (27.0 + 9.0 * z2)
+
+// 一次前向：x 是长度 n 的数组，返回原始分（未乘 std）
+export def forward(x)
+    if M["ready"] == false
+        return 0.0
+    var n = M["n"]
+    var h = M["h"]
+    var w1 = M["w1"]
+    var b1 = M["b1"]
+    var w2 = M["w2"]
+    var acc = 0.0
+    var j = 0
+    while j < h
+        var z = b1[j]
+        var base = j * n
+        var i = 0
+        while i < n
+            set z = z + w1[base + i] * x[i]
+            set i = i + 1
+        set acc = acc + w2[j] * _tanh(z)
+        set j = j + 1
+    return acc + M["b2"]
+
+// 带还原的分数（训练时对标签做过 (y-mean)/std，这里还原成"子力单位"）
+export def score(x)
+    return forward(x) * M["std"] + M["mean"]
+
+// logit → 风险概率（0..1）。0.5+0.5·tanh(z/2) 就是 sigmoid，省掉 exp
+export def risk_of(z)
+    return 0.5 + 0.5 * _tanh(z * 0.5)
+
+// 走完 f→t 之后，我这颗子被对方反吃的概率
+export def risk_after(b, sd, f, t)
+    var x = encode_after(b, sd, f, t)
+    arrappend(x, int(t / 9) / 9.0)
+    arrappend(x, (t % 9) / 8.0)
+    arrappend(x, val_fixed(b[f]) / 1000.0)
+    return risk_of(forward(x))
+
+// ---------- 盘面编码（与 xiangqi 的 pval 同源，缩到 1/100 便于网络数值稳定） ----------
+
+export def ptype(p)
+    if p < 10
+        return p
+    return p - 10
+
+export def pside(p)
+    if p == 0
+        return 0
+    if p < 10
+        return 1
+    return 2
+
+export def pval(p, idx)
+    var ty = ptype(p)
+    if ty == 1
+        return 1000.0
+    if ty == 5
+        return 90.0
+    if ty == 6
+        return 45.0
+    if ty == 4
+        return 42.0
+    if ty == 2
+        return 19.0
+    if ty == 3
+        return 19.0
+    var r = int(idx / 9)
+    if pside(p) == 2
+        if r >= 5
+            return 20.0
+        return 10.0
+    if r <= 4
+        return 20.0
+    return 10.0
+
+// 固定子力值（不看过河）：训练脚本用同一张表，特征必须与训练完全一致，
+// 所以这里不能用下面那个位置相关的 pval —— 那会让兵的特征在训练/推理间漂移。
+export def val_fixed(p)
+    var ty = ptype(p)
+    if ty == 1
+        return 1000.0
+    if ty == 5
+        return 90.0
+    if ty == 6
+        return 45.0
+    if ty == 4
+        return 42.0
+    if ty == 2
+        return 19.0
+    if ty == 3
+        return 19.0
+    return 12.0
+
+// 盘面 → n 维特征：本方为正、对方为负，单位 = 1/1000 子力
+export def encode(b, sd)
+    return encode_after(b, sd, 0 - 1, 0 - 1)
+
+// 虚拟走子后的编码：把 f 上的子挪到 t（f/t 传 -1 表示不虚拟走子）。
+// 给 ai_pick 用——不复制盘面、不改全局 B，算完就丢。
+export def encode_after(b, sd, f, t)
+    var mv_p = 0
+    if f >= 0
+        set mv_p = b[f]
+    var x = []
+    var i = 0
+    while i < 90
+        var p = b[i]
+        if f >= 0
+            if i == f
+                set p = 0
+            elif i == t
+                set p = mv_p
+        var v = 0.0
+        if p != 0
+            var w = val_fixed(p) / 1000.0
+            if pside(p) == sd
+                set v = w
+            else
+                set v = 0.0 - w
+        arrappend(x, v)
+        set i = i + 1
+    return x

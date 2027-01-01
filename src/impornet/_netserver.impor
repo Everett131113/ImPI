@@ -1,0 +1,41 @@
+// ImporNet/tests/srv.impor —— 自测用的服务端（独立进程）
+//   impor run tests\srv.impor     （在 ImporNet 目录下）
+
+import std.httpd as web
+import srv
+import backend
+
+def index(req) {
+    return web.html(200, "<h1>ImporNet</h1><p>hello</p>")
+}
+
+def echo(req) {
+    var j = srv.json_body(req)
+    if j == nil {
+        return srv.fail_json(400, "body 不是 JSON")
+    }
+    return srv.ok_json({"got": j, "path": req["path"], "method": req["method"]})
+}
+
+def form(req) {
+    return srv.ok_json({"name": web.form_get(req, "name", ""), "q": req["query"]})
+}
+
+def main() {
+    var a = srv.app()
+    srv.get(a, "/", index)
+    srv.post(a, "/echo", echo)
+    srv.get(a, "/ok", srv.health)
+    srv.get(a, "/form", form)
+    srv.logging(a)
+    print("ImporNet 自测服务端启动中 → http://127.0.0.1:18080/")
+    var port = srv.start(a, "127.0.0.1", 18080, 2)
+    if port == 0 {
+        print("启动失败 → " + backend.describe())
+        exit(1)
+    }
+    print("监听端口 " + to_str(port))
+    return 0
+}
+
+main()

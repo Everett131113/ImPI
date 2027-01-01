@@ -1,0 +1,5 @@
+// 英文包入口："civ" -> 万世
+// 用法：import civ    或    use(civ)
+import launcher as lch
+
+lch.play_game("civ")

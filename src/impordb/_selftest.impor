@@ -1,0 +1,130 @@
+// ImporDB 自测：类型往返 / 原子落盘 / 坏行容错 / 过滤
+//   impor run _selftest.impor
+
+import ImporDB as db
+
+var g_pass = 0
+var g_fail = 0
+
+def check(name, cond)
+    if cond == true
+        set g_pass = g_pass + 1
+        print("  PASS  " + name)
+    else
+        set g_fail = g_fail + 1
+        print("  FAIL  " + name)
+
+def main()
+    print("== ImporDB " + db.version() + " 自测 ==")
+    var dir = "test_db"
+    var h = db.open_db(dir)
+    check("open_db 返回句柄", h != none)
+    check("库目录已创建", fileexists(dir))
+
+    var t = db.open_table(h, "players")
+    db.drop(t)
+    check("清场后 0 行", db.row_count(t) == 0)
+
+    // ---------- 类型往返 ----------
+    print("-- 写入 --")
+    check("put 字典行", db.put_row(t, "p1", { "hp": 100, "name": "陈屿", "alive": true }) == true)
+    check("put 数字行", db.put_row(t, "n1", 42) == true)
+    check("put 字符串行", db.put_row(t, "s1", "艾姆波尔") == true)
+    check("put 列表行", db.put_row(t, "l1", [1, 2, 3]) == true)
+    check("count=4", db.row_count(t) == 4)
+    check("get 字典字段", db.get_row(t, "p1", none)["hp"] == 100)
+    check("get 数字", db.get_row(t, "n1", 0) == 42)
+    check("get 缺失回落", db.get_row(t, "nope", "fb") == "fb")
+    check("has 命中", db.has_row(t, "p1") == true)
+    check("has 未命中", db.has_row(t, "nope") == false)
+
+    // ---------- 拒绝非法输入 ----------
+    print("-- 边界 --")
+    check("空键被拒", db.put_row(t, "", 1) == false)
+    check("none 值被拒", db.put_row(t, "x", none) == false)
+    check("含换行键被拒", db.put_row(t, "a\nb", 1) == false)
+
+    // ---------- 覆盖与删除 ----------
+    print("-- 改与删 --")
+    db.put_row(t, "n1", 43)
+    check("覆盖后取到新值", db.get_row(t, "n1", 0) == 43)
+    check("删存在的键", db.del_row(t, "s1") == true)
+    check("删不存在的键返回 false", db.del_row(t, "s1") == false)
+    check("删后 count=3", db.row_count(t) == 3)
+
+    // ---------- 原子落盘 ----------
+    print("-- 落盘 --")
+    check("flush 成功", db.flush(t) == true)
+    var f = db.table_file(t)
+    check("主档存在", fileexists(f) == true)
+    check("无 .tmp 数据残留", fileexists(f + ".tmp") == false or filesize(f + ".tmp") == 0)
+    check("落了 3 行", len(filelines(f)) == 3)
+
+    // ---------- 磁盘往返：类型必须还原 ----------
+    print("-- 磁盘往返 --")
+    db.reload(t)
+    check("reload 后 count=3", db.row_count(t) == 3)
+    check("数字仍是数字", to_str(db.get_row(t, "n1", 0)) == "43")
+    var p1 = db.get_row(t, "p1", none)
+    check("字典字段在", p1["name"] == "陈屿")
+    check("bool 仍是 bool", p1["alive"] == true)
+    check("列表长度=3", len(db.get_row(t, "l1", none)) == 3)
+    check("列表元素还原", db.get_row(t, "l1", none)[2] == 3)
+
+    // ---------- 第二次落盘留下上一好档 ----------
+    db.put_row(t, "p2", { "hp": 7, "name": "十七" })
+    db.flush(t)
+    check("第二版留了 .bak", fileexists(f + ".bak") == true)
+
+    // ---------- 等值过滤 ----------
+    print("-- 过滤 --")
+    var hit = db.find_eq(t, "hp", 7)
+    check("find_eq 命中 1 行", len(hit) == 1)
+    check("find_eq 键正确", hit[0]["k"] == "p2")
+    check("find_eq 查回另一行", len(db.find_eq(t, "hp", 100)) == 1)
+    check("find_eq 未命中为空", len(db.find_eq(t, "hp", 999)) == 0)
+    check("find_eq 跳过非字典行", len(db.find_eq(t, "hp", 0)) == 0)
+
+    // ---------- 坏行容错 ----------
+    print("-- 坏档 --")
+    var s = db.open_table(h, "scratch")
+    db.drop(s)
+    db.put_row(s, "ok1", 1)
+    db.flush(s)
+    var g = db.table_file(s)
+    var good = json_encode({ "k": "ok2", "v": 2 })
+    // 解释器（5.17.4）没有 fileappend 内建，用 fileread + filewrite 等价实现
+    filewrite(g, fileread(g) + "\n这一行不是 JSON\n" + good + "\n")
+    db.reload(s)
+    check("坏行跳过好行保留", db.row_count(s) == 2)
+    check("坏行计数=1", db.integrity(s)["bad"] == 1)
+    check("integrity 报不健康", db.integrity(s)["ok"] == false)
+    check("坏档仍取得到好行", db.get_row(s, "ok2", 0) == 2)
+
+    // ---------- 体检与清空 ----------
+    print("-- 体检 --")
+    var rp = db.integrity(t)
+    check("players 体检健康", rp["ok"] == true)
+    check("players 行数=4", rp["rows"] == 4)
+    check("players 有备份", rp["has_bak"] == true)
+
+    db.drop(t)
+    check("drop 后 0 行", db.row_count(t) == 0)
+    db.reload(t)
+    check("drop 落盘后重读 0 行", db.row_count(t) == 0)
+
+    // ---------- 批量写 ----------
+    print("-- 批量 --")
+    var n = db.put_many(t, { "a": 1, "b": 2, "c": 3 })
+    check("put_many 写入 3 行", n == 3)
+    db.flush(t)
+    db.reload(t)
+    check("批量行磁盘可读", db.row_count(t) == 3)
+
+    print("== 结果 ==")
+    print("  通过 " + to_str(g_pass) + " / 失败 " + to_str(g_fail))
+    if g_fail > 0
+        exit(1)
+    return 0
+
+main()

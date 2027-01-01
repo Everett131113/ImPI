@@ -1,0 +1,65 @@
+# _ir_probe.impor —— 抓 imporc 对 asm 行的权威编码，作为 ImPE 编码器的对拍基准
+#
+# 每个 mem 操作数里的变量名只出现一次：imporc 的 mi_ax_slot 用 ",名字=" 查表，
+# 而第一笔登记没有前导逗号，同一个名字第二次出现会被重新分配到下一个槽。
+# 这里每个名字只引用一次，避免踩到那个洞，好让字节能一对一比。
+var gv = 0
+var gw = 0
+var gx = 0
+var gy = 0
+var gz = 0
+var gb = 0
+
+
+def main()
+    asm {
+        mov rax, 111
+        mov rbx, rax
+        add rbx, 222
+        sub rbx, 11
+        xor rcx, rcx
+        mov gv, rbx
+        mov rcx, gw
+        add gx, rbx
+        sub gy, rbx
+        imul rsi, gz
+        add rdx, gb
+        imul rcx, rbx
+        imul rdx, 9
+        shl rcx, 3
+        shr rcx, 1
+        and rcx, 255
+        or rcx, 16
+        cmp rcx, 100
+        cmp rax, [rbx]
+        inc rcx
+        dec rcx
+        mov [rbx], rcx
+        mov [rbx], 7
+        mov rdx, [rbx]
+        add rdx, [rbx]
+        L0:
+        nop
+        jmp L1
+        je L2
+        jne L3
+        jg L4
+        jge L5
+        jl L6
+        jle L7
+        L1:
+        nop
+        L2:
+        nop
+        L3:
+        nop
+        L4:
+        nop
+        L5:
+        nop
+        L6:
+        nop
+        L7:
+        nop
+    }
+    print(gv)
