@@ -1,0 +1,62 @@
+// ImporOS —— 内核库门面（外部程序 import 的那个名字）
+// ------------------------------------------------------------
+// 为什么这份在 src\ 而不是库根：Impor 的模块搜索根只有脚本目录，
+//   门面必须与它 import 的模块（kernel / vfs / syscall / ...）同目录才找得到。
+//   所以「库身目录」= ImporOS\src，「产品入口」= ImporOS\ImporOS.exe。
+//
+// 外部用法：
+//   import ImporOS as os
+//   var K = os.boot("D:/somewhere/root")     // 引导，返回内核状态
+//   print(os.version())
+//   print(os.modules())                      // 这个库有哪些模块
+//
+// 子系统按名直接用（装进 pkg 后从任意项目都找得到）：
+//   import vfs
+//   import tui
+//   import syscall
+//
+// 装进 ~/.impor/pkg 让外部脚本按名找到（junction -> ImporOS\src）：
+//   powershell -ExecutionPolicy Bypass -File install_to_pkg.ps1
+//
+// 版本单一来源：库根 VERSION。改版本必须三处同改 ——
+//   VERSION / impor.toml 的 version / 本文件 version() 的返回值。
+// 校验：powershell -File ..\tools\BigLibCheck.ps1 -Lib imporos
+//
+// 两条实测出来的硬约束（别改回去）：
+//   A. `import kernel` + `export kernel` 这种不带别名的「模块当值 re-export」
+//      会被自举编译器在 mi_attrs_cls 抛 E1002（len 需要字符串）。
+//      要真的导出模块，必须带别名：`import kernel as K` + `export K`（已实测可编）。
+//      本门面故意不这么做 —— 导出 22 个模块等于让任何只想拿版本号的调用方
+//      都编译整个内核；子系统按名 import 更省。
+//   B. 门面自己的函数名不能和子模块里的同名函数撞：内联后 `boot` 会解析成
+//      imx_ImporOS_boot 报 E1006。所以这里的引导入口叫 os_boot / os_boot_rc。
+//
+// 本文件与 __pkg__.impor 是同一份门面（改一份就同步另一份）。
+
+import kernel
+
+// 引导但不进 shell、不跑 rc.boot —— 当库用时这是默认姿势
+def os_boot(root) {
+    return kernel.boot(root, true)
+}
+
+// 引导并跑 rc.boot（等价于程序启动时的行为）
+def os_boot_rc(root) {
+    return kernel.boot(root, false)
+}
+
+def version() {
+    return "1.6.0"
+}
+
+// 本库提供的模块名（外部按名 import 即可）
+def modules() {
+    return ["kernel", "vfs", "syscall", "lib", "textlib", "fmtlib", "pathlib", "mathlib",
+            "mem", "proc", "user", "crypto", "net", "tui", "gui", "drv", "intr",
+            "edit", "pkg", "console", "klog", "kpersist", "apps", "ImporDB"]
+}
+
+export os_boot
+export os_boot_rc
+export version
+export modules

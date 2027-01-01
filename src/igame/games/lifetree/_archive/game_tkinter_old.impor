@@ -1,0 +1,1332 @@
+# ==============================================================
+#  《点亮生命树》Light Up the Life Tree
+#  纯 Impor (I++) 5.6.0 编写 · tkinter 画布渲染
+#  画面：1440×900 · DPI 感知 · 像素字号 · 平滑枝条 · 增量刷新
+#  操作：点击枝头光苞 · R 重开 · Esc 退出
+# ==============================================================
+
+import tkinter
+import math
+import ctypes
+
+# -------------------- 尺寸与节奏 --------------------
+var W = 1440
+var H = 900
+var BASE_Y = H - 62
+var TICK = 2                 # 渲染间隔（越小越流畅，逻辑速度与它无关）
+var STEP = 1.0 / 60.0        # 逻辑固定步长：每秒 60 步，不吃帧率影响
+var logic_acc = 0.0
+var logic_last = 0.0
+var BANDS = 45               # 天空渐变色带
+var STARS_N = 100
+var DEPTH = 5                # 5 层 = 32 个枝头
+var PER_STAGE = 8
+var TOTAL_STAGES = 4
+var START_BREATH = 5
+var CAP_BREATH = 6
+var MAXP = 200
+
+# -------------------- 调色板基色 --------------------
+var C_SKY_TOP = [3, 6, 13]
+var C_SKY_BOT = [23, 32, 52]
+var C_GOLD = [255, 196, 106]
+var C_GLOW = [255, 244, 208]
+var C_JADE = [116, 230, 186]
+var C_DORM = [44, 58, 78]
+var C_TEXT = [234, 239, 247]
+var C_DIM = [132, 146, 164]
+var C_BG = [10, 16, 28]
+var C_ROSE = [242, 134, 144]
+var C_WARM = [255, 176, 104]
+var C_HALO = [13, 19, 32]
+
+# -------------------- 游戏状态 --------------------
+var rs = 20261128
+var branches = []
+var tips = []
+var particles = []
+var stars = []
+var motes = []
+var frame = 0
+var state = "title"
+var lit_count = 0
+var total_tips = 0
+var score = 0
+var combo = 0
+var best_combo = 0
+var combo_timer = 0
+var breath = START_BREATH
+var stage = 1
+var spawn_cd = 0
+var banner_left = 0
+var banner_text = ""
+var win_timer = 0
+var miss_flash = 0
+
+# -------------------- 画布与图元句柄 --------------------
+var root = none
+var cv = none
+var scene_scale = 0.0
+var hSky = []
+var hHorizon = []
+var hGround = []
+var hMoon = []
+var hStar = []
+var hMote = []
+var hRoot = []
+var hHud = []
+var hUi = []
+var hFx = []
+var cur_sky_level = -1
+var star_ptr = 0
+var hud_state = -1
+var tip_pulse = 0.0
+var pal_sky = []             # 各天空亮度对应的 45 色列表
+var pal_glow = []
+var pal_gold = []
+var pal_text = []
+var pal_rose = []
+var pal_branch = []
+var pal_branch_halo = []
+var pal_lit = []
+var pal_jade = []
+var pal_gold_soft = []
+var pal_star = []
+var pal_mote = []
+
+# -------------------- 性能计时 --------------------
+var perf_mode = false
+var perf_sum = 0.0
+var perf_n = 0
+var fps2_mode = false        # 量真实帧间隔（含重绘）
+var last_frame_t = 0.0
+var real_sum = 0.0
+var real_n = 0
+var hud_sig = ""
+var edge_on = false
+var banner_on = false
+var S_BREATH_ON = ""
+var S_BREATH_OFF = ""
+var S_BREATH_EDGE = ""
+
+
+# ==================== 基础工具 ====================
+
+def rnd()
+    global set rs = (rs * 1103515245 + 12345) % 2147483648
+    return rs / 2147483648.0
+
+def cosd(a)
+    return math.cos(a * math.pi / 180.0)
+
+def sind(a)
+    return math.sin(a * math.pi / 180.0)
+
+def paint(c)
+    return rgb(round(c[0]), round(c[1]), round(c[2]))
+
+def mixc(a, b, t)
+    var tt = clamp(t, 0.0, 1.0)
+    return [round(a[0] + (b[0] - a[0]) * tt),
+            round(a[1] + (b[1] - a[1]) * tt),
+            round(a[2] + (b[2] - a[2]) * tt)]
+
+def make_ramp(a, b, n)
+    # 预先把渐变色算成字符串，画的时候只做下标查询，不新建颜色对象
+    var out = []
+    var i = 0
+    while i < n
+        out.append(paint(mixc(a, b, i / (n - 1.0))))
+        i = i + 1
+    return out
+
+def q(k, n)
+    # 把 0~1 的系数映射成色带下标
+    var i = round(k * (n - 1))
+    if i < 0
+        i = 0
+    if i > n - 1
+        i = n - 1
+    return i
+
+def stage_name(s)
+    if s <= 1
+        return "萌芽"
+    if s == 2
+        return "抽枝"
+    if s == 3
+        return "繁茂"
+    return "星辉"
+
+def sky_power()
+    if total_tips <= 0
+        return 0.0
+    return lit_count / (total_tips * 1.0)
+
+def sx(x)
+    return W / 2 + (x - W / 2) * scene_scale
+
+def sy(y)
+    return BASE_Y + (y - BASE_Y) * scene_scale
+
+
+# ==================== 生成树 ====================
+
+def build_tree()
+    global set rs = 20261128
+    global set branches = []
+    global set tips = []
+    grow(W / 2, BASE_Y, -90, 168, 0, -1)
+    var i = 0
+    while i < len(tips)
+        tips[i]["group"] = i % TOTAL_STAGES + 1
+        i = i + 1
+    global set total_tips = len(tips)
+
+def grow(x, y, ang, ln, dep, parent)
+    var x2 = x + ln * cosd(ang)
+    var y2 = y + ln * sind(ang)
+    var idx = len(branches)
+    branches.append({"x1": x, "y1": y, "x2": x2, "y2": y2, "dep": dep,
+                     "parent": parent, "glow": 0.0, "cur": (rnd() * 2.0 - 1.0) * 0.11,
+                     "mid": [x2, y2], "h0": 0, "h1": 0})
+    if dep >= DEPTH
+        tips.append({"x": x2, "y": y2, "ang": ang, "parent": idx, "group": 1,
+                     "lit": false, "bud": false, "bud_max": 1, "bud_left": 0,
+                     "gold": false, "phase": rnd() * 360.0,
+                     "dot": 0, "rg0": 0, "rg1": 0, "rg2": 0, "rg3": 0, "core": 0,
+                     "bh0": 0, "bh1": 0, "bh2": 0, "ball": 0, "bring": 0, "bvis": false})
+        return
+    var spread = 22.0 + rnd() * 11.0
+    var nl = ln * (0.755 + rnd() * 0.06)
+    var a1 = ang - spread
+    var a2 = ang + spread * (0.92 + rnd() * 0.16)
+    if a1 < -164.0
+        a1 = -164.0
+    if a2 > -16.0
+        a2 = -16.0
+    grow(x2, y2, a1, nl * (0.94 + rnd() * 0.10), dep + 1, idx)
+    grow(x2, y2, a2, nl, dep + 1, idx)
+
+def init_stars()
+    global set stars = []
+    var i = 0
+    while i < STARS_N
+        stars.append({"x": 26 + rnd() * (W - 52), "y": 14 + rnd() * (H - 300),
+                      "r": 0.7 + rnd() * 1.5, "ph": rnd() * 360.0, "h": 0,
+                      "big": rnd() < 0.06})
+        i = i + 1
+
+def init_motes()
+    global set motes = []
+    var i = 0
+    while i < 12
+        motes.append({"x": W / 2 - 330 + rnd() * 660, "y": BASE_Y - rnd() * 470,
+                      "vy": 0.22 + rnd() * 0.42, "ph": rnd() * 360.0,
+                      "r": 1.1 + rnd() * 1.4, "h": 0})
+        i = i + 1
+
+
+# ==================== 色板准备 ====================
+
+def build_palettes()
+    global set pal_glow = make_ramp(C_BG, C_GLOW, 40)
+    global set pal_gold = make_ramp(C_BG, C_GOLD, 40)
+    global set pal_text = make_ramp(C_SKY_BOT, C_TEXT, 40)
+    global set pal_rose = make_ramp(C_BG, C_ROSE, 32)
+    global set pal_branch = make_ramp(C_DORM, C_GOLD, 20)
+    global set pal_branch_halo = make_ramp(C_DORM, C_GOLD, 20)
+    global set pal_lit = make_ramp(C_HALO, C_GOLD, 40)
+    global set pal_jade = make_ramp(C_HALO, C_JADE, 32)
+    global set pal_gold_soft = make_ramp(C_HALO, C_GOLD, 32)
+    global set pal_star = make_ramp([9, 13, 24], [240, 244, 252], 28)
+    global set pal_mote = make_ramp([14, 20, 34], C_GOLD, 28)
+    global set S_BREATH_ON = paint(mixc(C_JADE, C_GLOW, 0.15))
+    global set S_BREATH_OFF = paint([18, 28, 44])
+    global set S_BREATH_EDGE = paint([52, 74, 66])
+
+def sky_band_list(level)
+    while len(pal_sky) <= level
+        pal_sky.append(none)
+    if pal_sky[level] == none
+        var arr = []
+        var i = 0
+        while i < BANDS
+            var t = i / (BANDS - 1.0)
+            var base = mixc(C_SKY_TOP, C_SKY_BOT, t)
+            var k = level / 46.0 * (0.05 + 0.95 * t * t) * 0.34
+            arr.append(paint(mixc(base, C_WARM, k)))
+            i = i + 1
+        pal_sky[level] = arr
+    return pal_sky[level]
+
+
+# ==================== 粒子 ====================
+
+def add_drop(x, y, sp, ci)
+    if len(particles) >= MAXP
+        return
+    var a = rnd() * 360.0
+    var v = sp * (0.6 + rnd() * 0.9)
+    particles.append({"k": 0, "x": x, "y": y, "vx": cosd(a) * v, "vy": sind(a) * v,
+                      "g": -0.055 + rnd() * 0.02, "l": 40 + randi(0, 24), "m": 64,
+                      "r": 1.6 + rnd() * 2.6, "c": ci, "i": 0})
+
+def add_ring(x, y, ci, grow, life)
+    if len(particles) >= MAXP
+        return
+    particles.append({"k": 1, "x": x, "y": y, "vx": 0.0, "vy": 0.0, "g": 0.0,
+                      "r": 7.0, "grow": grow, "l": life, "m": life,
+                      "c": ci, "i": 0})
+
+def burst(x, y, n, ci)
+    var i = 0
+    while i < n
+        add_drop(x, y, 4.0, ci)
+        i = i + 1
+
+def step_particles()
+    var alive = []
+    var i = 0
+    while i < len(particles)
+        var p = particles[i]
+        p["x"] = p["x"] + p["vx"]
+        p["y"] = p["y"] + p["vy"]
+        p["vy"] = p["vy"] + p["g"]
+        p["vx"] = p["vx"] * 0.985
+        if p["k"] == 1
+            p["r"] = p["r"] + p["grow"]
+            p["grow"] = p["grow"] * 0.9
+        p["l"] = p["l"] - 1
+        if p["l"] > 0
+            alive.append(p)
+        i = i + 1
+    global set particles = alive
+
+def spawn_rain()
+    if len(particles) >= MAXP
+        return
+    particles.append({"k": 0, "x": rnd() * W, "y": -12, "vx": rnd() * 1.2 - 0.6,
+                      "vy": 1.5 + rnd() * 2.4, "g": 0.02, "l": 165, "m": 165,
+                      "r": 1.2 + rnd() * 2.0, "c": 2, "i": 0})
+
+
+# ==================== 逻辑 ====================
+
+def reset_game()
+    global set state = "play"
+    global set lit_count = 0
+    global set score = 0
+    global set combo = 0
+    global set best_combo = 0
+    global set combo_timer = 0
+    global set breath = START_BREATH
+    global set stage = 1
+    global set spawn_cd = 48
+    global set particles = []
+    global set frame = 0
+    global set win_timer = 0
+    global set miss_flash = 0
+    global set banner_left = 0
+    var i = 0
+    while i < len(tips)
+        var t = tips[i]
+        t["lit"] = false
+        t["bud"] = false
+        t["gold"] = false
+        t["bud_left"] = 0
+        if t["bvis"]
+            t["bvis"] = false
+            hide_bud(t)
+        show_item(t["dot"], true)
+        i = i + 1
+    refresh_branches()
+    banner("第 1 阶 · 萌芽", 110)
+    apply_ui()
+
+def pick_tip()
+    var cand = []
+    var i = 0
+    while i < len(tips)
+        var t = tips[i]
+        if not t["lit"] and not t["bud"] and t["group"] <= stage
+            cand.append(i)
+        i = i + 1
+    if len(cand) == 0
+        return -1
+    return cand[randi(0, len(cand) - 1)]
+
+def active_buds()
+    var c = 0
+    var i = 0
+    while i < len(tips)
+        if tips[i]["bud"]
+            c = c + 1
+        i = i + 1
+    return c
+
+def spawn_interval()
+    var base = 50
+    if lit_count >= 8
+        base = 44
+    if lit_count >= 16
+        base = 38
+    if lit_count >= 24
+        base = 33
+    return base + randi(0, 10) - 5
+
+def spawn_bud()
+    var idx = pick_tip()
+    if idx < 0
+        return
+    var t = tips[idx]
+    var gold = rnd() < 0.22
+    var life = 108
+    if gold
+        life = 70
+    t["gold"] = gold
+    t["bud_max"] = life
+    t["bud_left"] = life
+    t["bud"] = true
+    t["bvis"] = true
+    show_item(t["dot"], false)
+    show_bud(t)
+
+def wither(idx)
+    var t = tips[idx]
+    global set combo = 0
+    global set breath = breath - 1
+    global set miss_flash = 12
+    burst(t["x"], t["y"], 7, 0)
+    add_ring(t["x"], t["y"], 0, 1.5, 26)
+    if breath <= 0
+        global set breath = 0
+        global set state = "lose"
+        global set banner_left = 0
+        apply_ui()
+
+def ignite(idx)
+    var t = tips[idx]
+    t["lit"] = true
+    t["bud"] = false
+    hide_bud(t)
+    t["bvis"] = false
+    global set lit_count = lit_count + 1
+    global set combo = combo + 1
+    if combo > best_combo
+        global set best_combo = combo
+    global set combo_timer = 80
+    var mult = 1 + div(combo - 1, 2)
+    if mult > 5
+        mult = 5
+    var gain = 10 * mult
+    if t["gold"]
+        gain = gain * 2
+    global set score = score + gain
+    burst(t["x"], t["y"], 15, 1)
+    add_ring(t["x"], t["y"], 1, 2.4, 30)
+    show_lit(t)
+    var want = 1 + div(lit_count, PER_STAGE)
+    if want > TOTAL_STAGES
+        want = TOTAL_STAGES
+    if want > stage
+        global set stage = want
+        banner("第 " + to_str(want) + " 阶 · " + stage_name(want), 110)
+        global set breath = breath + 1
+        if breath > CAP_BREATH
+            global set breath = CAP_BREATH
+        global set score = score + 30
+        add_ring(W / 2, BASE_Y, 3, 2.6, 34)
+    refresh_branches()
+    if lit_count >= total_tips
+        global set state = "win"
+        global set win_timer = 0
+        global set banner_left = 0
+        apply_ui()
+
+def step_play()
+    var i = 0
+    while i < len(tips)
+        var t = tips[i]
+        if t["bud"]
+            t["bud_left"] = t["bud_left"] - 1
+            if t["bud_left"] <= 0
+                t["bud"] = false
+                hide_bud(t)
+                t["bvis"] = false
+                wither(i)
+        i = i + 1
+    global set spawn_cd = spawn_cd - 1
+    if spawn_cd <= 0
+        var limit = 2
+        if lit_count >= 16
+            limit = 3
+        if active_buds() < limit
+            spawn_bud()
+        global set spawn_cd = spawn_interval()
+    if combo_timer > 0
+        global set combo_timer = combo_timer - 1
+        if combo_timer <= 0
+            global set combo = 0
+    if banner_left > 0
+        global set banner_left = banner_left - 1
+    if miss_flash > 0
+        global set miss_flash = miss_flash - 1
+    step_particles()
+
+def step_motes()
+    var i = 0
+    while i < len(motes)
+        var m = motes[i]
+        m["y"] = m["y"] - m["vy"]
+        m["x"] = m["x"] + sind(frame * 2.0 + m["ph"]) * 0.45
+        if m["y"] < BASE_Y - 520
+            m["y"] = BASE_Y - 30
+            m["x"] = W / 2 - 330 + rnd() * 660
+        i = i + 1
+
+
+# ==================== 图元开关小工具 ====================
+
+def show_item(id, on)
+    if id == 0
+        return
+    if cv == none
+        return
+    if on
+        cv.itemconfig(id, {"state": "normal"})
+    else
+        cv.itemconfig(id, {"state": "hidden"})
+
+def set_fill(id, col)
+    if id == 0
+        return
+    if cv == none
+        return
+    cv.itemconfig(id, {"fill": col})
+
+def set_line(id, col)
+    if id == 0
+        return
+    if cv == none
+        return
+    cv.itemconfig(id, {"fill": col})
+
+def banner(txt, life)
+    global set banner_text = txt
+    global set banner_left = life
+    if cv == none
+        return
+    var bid = hud_item("banner")
+    if bid != 0
+        cv.itemconfig(bid, {"text": txt})
+        show_item(bid, true)
+
+
+# ==================== 建场景（一次性） ====================
+
+def build_scene(sc)
+    cv.delete("all")
+    global set scene_scale = sc
+    global set hSky = []
+    global set hHorizon = []
+    global set hGround = []
+    global set hMoon = []
+    global set hStar = []
+    global set hMote = []
+    global set hRoot = []
+    global set hHud = []
+    global set hUi = []
+    global set hFx = []
+    global set cur_sky_level = -1
+    global set hud_state = -1
+
+    # ---- 天空色带 ----
+    var cols = sky_band_list(0)
+    var yb = H / (BANDS * 1.0)
+    var i = 0
+    while i < BANDS
+        var id = cv.create_rectangle(0, i * yb - 1, W, (i + 1) * yb + 1,
+                                     "-fill", cols[i], "-outline", "")
+        hSky.append(id)
+        i = i + 1
+    # ---- 星星 ----
+    i = 0
+    while i < STARS_N
+        var st = stars[i]
+        var r = st["r"]
+        var sid = cv.create_oval(st["x"] - r, st["y"] - r, st["x"] + r, st["y"] + r,
+                                 "-fill", pal_star[8], "-outline", "")
+        st["h"] = sid
+        hStar.append(sid)
+        if st["big"]
+            cv.create_line(st["x"] - 4, st["y"], st["x"] + 4, st["y"], "-fill", pal_star[6], "-width", 1)
+            cv.create_line(st["x"], st["y"] - 4, st["x"], st["y"] + 4, "-fill", pal_star[6], "-width", 1)
+        i = i + 1
+    # ---- 月亮（11 层极淡光环，过渡更柔） ----
+    var mx = W - 186
+    var my = 258
+    i = 10
+    while i >= 1
+        var rr = 44 + i * 5.6
+        var f = 1.0 - i / 11.5
+        hMoon.append(cv.create_oval(mx - rr, my - rr, mx + rr, my + rr,
+                                    "-fill", pal_glow[q(f * f * 0.26, 40)], "-outline", ""))
+        i = i - 1
+    hMoon.append(cv.create_oval(mx - 42, my - 42, mx + 42, my + 42,
+                                "-fill", paint([252, 248, 232]), "-outline", ""))
+    # ---- 地面：四层椭圆叠出柔和的山影 ----
+    hGround.append(cv.create_oval(W / 2 - 1000, H - 196, W / 2 + 1000, H + 360,
+                                  "-fill", paint(mixc([7, 10, 18], [62, 46, 36], 0.0)), "-outline", ""))
+    hGround.append(cv.create_oval(W / 2 - 720, H - 164, W / 2 + 720, H + 280,
+                                  "-fill", paint(mixc([8, 11, 20], [52, 38, 30], 0.0)), "-outline", ""))
+    hGround.append(cv.create_oval(W / 2 - 470, H - 134, W / 2 + 470, H + 200,
+                                  "-fill", paint(mixc([10, 14, 24], [42, 31, 26], 0.0)), "-outline", ""))
+    hGround.append(cv.create_oval(W / 2 - 260, H - 108, W / 2 + 260, H + 130,
+                                  "-fill", paint(mixc([11, 16, 26], [34, 26, 24], 0.0)), "-outline", ""))
+    hGround.append(cv.create_oval(W / 2 - 76, BASE_Y + 6, W / 2 + 76, BASE_Y + 70,
+                                  "-fill", paint(mixc([16, 22, 34], C_GOLD, 0.0)), "-outline", ""))
+    # ---- 微光尘埃 ----
+    i = 0
+    while i < len(motes)
+        var m = motes[i]
+        var mid = cv.create_oval(m["x"] - m["r"], m["y"] - m["r"], m["x"] + m["r"], m["y"] + m["r"],
+                                 "-fill", pal_mote[10], "-outline", "")
+        m["h"] = mid
+        hMote.append(mid)
+        i = i + 1
+    # ---- 树根 ----
+    var bx = sx(W / 2)
+    var by = sy(BASE_Y)
+    var rcol = pal_branch[6]
+    hRoot.append(cv.create_line(bx - 5, by, sx(W / 2 - 96), sy(BASE_Y + 46), "-fill", rcol, "-width", 6, "-smooth", true))
+    hRoot.append(cv.create_line(bx + 5, by, sx(W / 2 + 96), sy(BASE_Y + 46), "-fill", rcol, "-width", 6, "-smooth", true))
+    hRoot.append(cv.create_line(bx - 3, by + 4, sx(W / 2 - 46), sy(BASE_Y + 72), "-fill", rcol, "-width", 4, "-smooth", true))
+    hRoot.append(cv.create_line(bx + 3, by + 4, sx(W / 2 + 46), sy(BASE_Y + 72), "-fill", rcol, "-width", 4, "-smooth", true))
+    # ---- 枝条（每段：柔光 + 主干） ----
+    i = 0
+    while i < len(branches)
+        var br = branches[i]
+        var blen = distance(br["x1"], br["y1"], br["x2"], br["y2"])
+        var nx = 0.0
+        var ny = 0.0
+        if blen > 0.5
+            nx = (0.0 - (br["y2"] - br["y1"])) / blen
+            ny = (br["x2"] - br["x1"]) / blen
+        var mmx = (br["x1"] + br["x2"]) / 2 + nx * br["cur"] * blen
+        var mmy = (br["y1"] + br["y2"]) / 2 + ny * br["cur"] * blen
+        var lw = 11.0 - br["dep"] * 1.85
+        if lw < 1.8
+            lw = 1.8
+        lw = lw * sc
+        var ax = sx(br["x1"])
+        var ay = sy(br["y1"])
+        var cx2 = sx(mmx)
+        var cy2 = sy(mmy)
+        var dx = sx(br["x2"])
+        var dy = sy(br["y2"])
+        # 主干与主枝始终带柔光层；细枝只在被点亮时才叠柔光，少画几十个图元
+        var hstate = "normal"
+        if br["dep"] > 2
+            hstate = "hidden"
+        br["h0"] = cv.create_line(ax, ay, cx2, cy2, dx, dy,
+                                  "-fill", pal_branch_halo[0], "-width", round(lw * 2.4),
+                                  "-smooth", true, "-state", hstate)
+        br["h1"] = cv.create_line(ax, ay, cx2, cy2, dx, dy,
+                                  "-fill", pal_branch[3], "-width", round(lw),
+                                  "-smooth", true)
+        i = i + 1
+    # ---- 枝头细节：细枝 + 睡叶 + 未点亮的露珠 ----
+    i = 0
+    while i < len(tips)
+        var t = tips[i]
+        var px = t["x"]
+        var py = t["y"]
+        var a1 = t["ang"] - 36.0
+        var a2 = t["ang"] + 36.0
+        var e1x = px + 22 * cosd(a1)
+        var e1y = py + 22 * sind(a1)
+        var e2x = px + 22 * cosd(a2)
+        var e2y = py + 22 * sind(a2)
+        t["tw1"] = cv.create_line(sx(px), sy(py), sx(e1x), sy(e1y), "-fill", pal_branch[3], "-width", 1)
+        t["tw2"] = cv.create_line(sx(px), sy(py), sx(e2x), sy(e2y), "-fill", pal_branch[3], "-width", 1)
+        var lc = paint(mixc(C_SKY_BOT, [44, 70, 58], 0.62))
+        t["lf1"] = cv.create_oval(sx(e1x) - 2 * sc, sy(e1y) - 4 * sc, sx(e1x) + 2 * sc, sy(e1y) + 4 * sc,
+                                  "-fill", lc, "-outline", "")
+        t["lf2"] = cv.create_oval(sx(e2x) - 2 * sc, sy(e2y) - 4 * sc, sx(e2x) + 2 * sc, sy(e2y) + 4 * sc,
+                                  "-fill", lc, "-outline", "")
+        var dotr = 2.6 * sc
+        var dx = sx(px)
+        var dyy = sy(py)
+        t["dot"] = cv.create_oval(dx - dotr, dyy - dotr, dx + dotr, dyy + dotr,
+                                  "-fill", pal_jade[9], "-outline", "")
+        # 点亮后的 4 层光晕（外暗内亮，外→内依次创建）
+        var kk = 3
+        while kk >= 0
+            var fr = 0.30 + (3 - kk) * 0.24
+            var idl = cv.create_oval(dx - 8, dyy - 8, dx + 8, dyy + 8,
+                                     "-fill", pal_lit[q(fr * fr * 0.98, 40)], "-outline", "", "-state", "hidden")
+            if kk == 3
+                t["rg3"] = idl
+            if kk == 2
+                t["rg2"] = idl
+            if kk == 1
+                t["rg1"] = idl
+            if kk == 0
+                t["rg0"] = idl
+            kk = kk - 1
+        t["core"] = cv.create_oval(dx - 6.2 * sc, dyy - 6.2 * sc, dx + 6.2 * sc, dyy + 6.2 * sc,
+                                   "-fill", "#FFFBEA", "-outline", "", "-state", "hidden")
+        # 光苞：3 层柔光 + 芯 + 收缩倒计时环
+        var kb = 2
+        while kb >= 0
+            var fb = 0.42 + (2 - kb) * 0.28
+            var idb = cv.create_oval(dx - 10, dyy - 10, dx + 10, dyy + 10,
+                                     "-fill", pal_jade[q(fb * fb * 0.95, 32)], "-outline", "", "-state", "hidden")
+            if kb == 2
+                t["bh2"] = idb
+            if kb == 1
+                t["bh1"] = idb
+            if kb == 0
+                t["bh0"] = idb
+            kb = kb - 1
+        t["ball"] = cv.create_oval(dx - 9, dyy - 9, dx + 9, dyy + 9,
+                                   "-fill", paint(mixc(C_JADE, [255, 255, 255], 0.45)), "-outline", "", "-state", "hidden")
+        t["bring"] = cv.create_oval(dx - 26, dyy - 26, dx + 26, dyy + 26,
+                                     "-outline", pal_jade[26], "-width", 2, "-state", "hidden")
+        i = i + 1
+    # ---- HUD（先建好，按状态显示/隐藏） ----
+    hHud.append({"k": "label", "id": cv.create_text(46, 26, "-anchor", "nw", "-text", "光辉　0 / 32",
+                   "-fill", pal_text[36], "-font", "SimHei -26 bold", "-state", "hidden")})
+    hHud.append({"k": "barbg", "id": cv.create_rectangle(46, 66, 386, 78,
+                   "-fill", paint([16, 24, 38]), "-outline", "", "-state", "hidden")})
+    hHud.append({"k": "barfill", "id": cv.create_rectangle(46, 66, 46, 78,
+                   "-fill", paint([236, 186, 104]), "-outline", "", "-state", "hidden")})
+    hHud.append({"k": "combo", "id": cv.create_text(46, 94, "-anchor", "nw", "-text", "连击",
+                   "-fill", pal_glow[26], "-font", "SimHei -24 bold", "-state", "hidden")})
+    hHud.append({"k": "stage", "id": cv.create_text(46, 132, "-anchor", "nw", "-text", "第 1 阶 · 萌芽",
+                   "-fill", pal_text[22], "-font", "SimHei -20", "-state", "hidden")})
+    hHud.append({"k": "score", "id": cv.create_text(W / 2, 18, "-anchor", "n",
+                   "-text", "得分　0", "-fill", pal_text[36], "-font", "SimHei -38 bold", "-state", "hidden")})
+    hHud.append({"k": "blabel", "id": cv.create_text(W - 46, 24, "-anchor", "ne", "-text", "生命之息",
+                   "-fill", pal_text[22], "-font", "SimHei -20", "-state", "hidden")})
+    i = 0
+    while i < CAP_BREATH
+        var cx2 = W - 58 - i * 30
+        hHud.append({"k": "breath", "id": cv.create_oval(cx2 - 9, 59, cx2 + 9, 77,
+                       "-fill", paint([18, 28, 44]), "-outline", paint([52, 74, 66]), "-width", 1, "-state", "hidden")})
+        i = i + 1
+    # ---- 舞台边框（漏苞时闪红） ----
+    hHud.append({"k": "edgeT", "id": cv.create_rectangle(0, 0, W, 3, "-fill", paint(C_ROSE), "-outline", "", "-state", "hidden")})
+    hHud.append({"k": "edgeB", "id": cv.create_rectangle(0, H - 3, W, H, "-fill", paint(C_ROSE), "-outline", "", "-state", "hidden")})
+    hHud.append({"k": "edgeL", "id": cv.create_rectangle(0, 0, 3, H, "-fill", paint(C_ROSE), "-outline", "", "-state", "hidden")})
+    hHud.append({"k": "edgeR", "id": cv.create_rectangle(W - 3, 0, W, H, "-fill", paint(C_ROSE), "-outline", "", "-state", "hidden")})
+    hHud.append({"k": "hint", "id": cv.create_text(34, H - 18, "-anchor", "sw", "-text", "点击光苞点亮它　·　R 重开　·　Esc 退出", "-fill", pal_text[20], "-font", "SimHei -20", "-state", "hidden")})
+    hHud.append({"k": "banner", "id": cv.create_text(W / 2, 214, "-anchor", "c", "-text", "",
+                   "-fill", pal_glow[30], "-font", "SimHei -44 bold", "-state", "hidden")})
+    i = 0
+    while i < len(hHud)
+        hHud[i]["n"] = i
+        i = i + 1
+    apply_sky()
+    apply_ui()
+
+def hud_item(key)
+    var i = 0
+    while i < len(hHud)
+        if hHud[i]["k"] == key
+            return hHud[i]["id"]
+        i = i + 1
+    return 0
+
+def hud_slot(key, nth)
+    var c = 0
+    var i = 0
+    while i < len(hHud)
+        if hHud[i]["k"] == key
+            if c == nth
+                return hHud[i]["id"]
+            c = c + 1
+        i = i + 1
+    return 0
+
+
+# ==================== 树的显示状态 ====================
+
+def refresh_branches()
+    var i = 0
+    while i < len(branches)
+        branches[i]["glow"] = 0.0
+        i = i + 1
+    i = 0
+    while i < len(tips)
+        if tips[i]["lit"]
+            var heat = 1.0
+            var pi = tips[i]["parent"]
+            while pi >= 0 and heat > 0.10
+                var b = branches[pi]
+                if b["glow"] < heat
+                    b["glow"] = heat
+                heat = heat * 0.70
+                pi = b["parent"]
+        i = i + 1
+    i = 0
+    while i < len(branches)
+        var br = branches[i]
+        var g = br["glow"]
+        # 主干/主枝，或已经被点亮的细枝，才显示柔光层
+        if br["dep"] <= 2 or g > 0.12
+            show_item(br["h0"], true)
+            set_line(br["h0"], pal_branch_halo[q(g * 0.26, 20)])
+        else
+            show_item(br["h0"], false)
+        set_line(br["h1"], pal_branch[q(g * 0.95, 20)])
+        i = i + 1
+
+def show_lit(t)
+    show_item(t["dot"], false)
+    show_item(t["rg0"], true)
+    show_item(t["rg1"], true)
+    show_item(t["rg2"], true)
+    show_item(t["rg3"], true)
+    show_item(t["core"], true)
+
+def show_bud(t)
+    if cv == none
+        return
+    var soft = t["gold"]
+    var pal = pal_jade
+    if soft
+        pal = pal_gold_soft
+    set_fill(t["bh0"], pal[q(0.95, 32)])
+    set_fill(t["bh1"], pal[q(0.47, 32)])
+    set_fill(t["bh2"], pal[q(0.17, 32)])
+    var ball = paint(mixc(C_JADE, [255, 255, 255], 0.45))
+    if soft
+        ball = paint(mixc(C_GOLD, [255, 255, 255], 0.42))
+    set_fill(t["ball"], ball)
+    cv.itemconfig(t["bring"], {"outline": pal[26]})
+    show_item(t["bh0"], true)
+    show_item(t["bh1"], true)
+    show_item(t["bh2"], true)
+    show_item(t["ball"], true)
+    show_item(t["bring"], true)
+
+def hide_bud(t)
+    show_item(t["bh0"], false)
+    show_item(t["bh1"], false)
+    show_item(t["bh2"], false)
+    show_item(t["ball"], false)
+    show_item(t["bring"], false)
+
+
+# ==================== 每帧动画 ====================
+
+def anim_tips()
+    tip_pulse = 0.5 + 0.5 * sind(frame * 2.4)
+    # 轮流刷新：每个光点每 3 帧更新一次半径，肉眼几乎无差别，重绘量降到 1/3
+    var mod = frame % 3
+    var i = 0
+    while i < len(tips)
+        var t = tips[i]
+        if t["lit"] and i % 3 == mod
+            var dx = sx(t["x"])
+            var dy = sy(t["y"])
+            var halo = (16.5 + tip_pulse * 5.5) * scene_scale
+            var step = (halo - 5.5 * scene_scale) / 4.0
+            var r3 = 5.5 * scene_scale + step * 4
+            var r2 = 5.5 * scene_scale + step * 3
+            var r1 = 5.5 * scene_scale + step * 2
+            var r0 = 5.5 * scene_scale + step
+            cv.coords(t["rg3"], dx - r3, dy - r3, dx + r3, dy + r3)
+            cv.coords(t["rg2"], dx - r2, dy - r2, dx + r2, dy + r2)
+            cv.coords(t["rg1"], dx - r1, dy - r1, dx + r1, dy + r1)
+            cv.coords(t["rg0"], dx - r0, dy - r0, dx + r0, dy + r0)
+        if t["bud"]
+            var dx2 = sx(t["x"])
+            var dy2 = sy(t["y"])
+            var pr = (8.6 + 2.4 * sind(frame * 7.0 + t["phase"])) * scene_scale
+            var h2 = (17.0 + 3.0 * tip_pulse) * scene_scale
+            var s2 = (h2 - pr) / 3.0
+            var b2 = pr + s2 * 2
+            var b1 = pr + s2
+            cv.coords(t["bh2"], dx2 - b2, dy2 - b2, dx2 + b2, dy2 + b2)
+            cv.coords(t["bh1"], dx2 - b1, dy2 - b1, dx2 + b1, dy2 + b1)
+            cv.coords(t["bh0"], dx2 - pr, dy2 - pr, dx2 + pr, dy2 + pr)
+            cv.coords(t["ball"], dx2 - pr * 1.02, dy2 - pr * 1.02, dx2 + pr * 1.02, dy2 + pr * 1.02)
+            var lt = t["bud_left"] / (t["bud_max"] * 1.0)
+            var rring = (9.0 + 17.0 * lt) * scene_scale
+            cv.coords(t["bring"], dx2 - rring, dy2 - rring, dx2 + rring, dy2 + rring)
+            if lt < 0.25
+                cv.itemconfig(t["bring"], {"outline": pal_rose[20]})
+            elif lt < 0.55
+                cv.itemconfig(t["bring"], {"outline": pal_gold[q(0.55, 40)]})
+        i = i + 1
+
+def anim_stars()
+    # 只在天空亮度变化时统一刷新一次（不再逐帧闪，省掉整片天空的重绘）
+    var s = sky_power()
+    var k = 0
+    while k < len(stars)
+        var st = stars[k]
+        var tw = 0.45 + 0.55 * sind(st["ph"] + frame * 0.6)
+        var a = (1.05 - s * 1.15) * tw
+        if a < 0.0
+            a = 0.0
+        set_fill(st["h"], pal_star[q(a, 28)])
+        k = k + 1
+
+def anim_motes()
+    var i = 0
+    while i < len(motes)
+        var m = motes[i]
+        cv.coords(m["h"], m["x"] - m["r"], m["y"] - m["r"], m["x"] + m["r"], m["y"] + m["r"])
+        var tw = 0.3 + 0.5 * sind(frame * 1.7 + m["ph"])
+        set_fill(m["h"], pal_mote[q(tw * 0.7, 28)])
+        i = i + 1
+
+def anim_particles()
+    cv.delete("fx")
+    var i = 0
+    while i < len(particles)
+        var p = particles[i]
+        var f = p["l"] / (p["m"] * 1.0)
+        if p["k"] == 1
+            var r = p["r"]
+            var col = pal_glow[q(f * 0.85, 40)]
+            if p["c"] == 3
+                col = pal_jade[q(f * 0.9, 32)]
+            var idr = cv.create_oval(p["x"] - r, p["y"] - r, p["x"] + r, p["y"] + r,
+                                     "-outline", col, "-width", 2, "-tags", "fx")
+            p["i"] = idr
+        else
+            var sz = p["r"] * (0.3 + f * 0.85)
+            var col2 = pal_glow[q(f, 40)]
+            if p["c"] == 0
+                col2 = pal_text[q(f * 0.55, 40)]
+            if p["c"] == 2
+                col2 = pal_gold[q(f, 40)]
+            var idd = cv.create_oval(p["x"] - sz, p["y"] - sz, p["x"] + sz, p["y"] + sz,
+                                     "-fill", col2, "-outline", "", "-tags", "fx")
+            p["i"] = idd
+        i = i + 1
+
+def apply_sky()
+    var s = sky_power()
+    var level = round(s * 46.0)
+    if level == cur_sky_level
+        return
+    global set cur_sky_level = level
+    var cols = sky_band_list(level)
+    var i = 0
+    while i < BANDS
+        set_fill(hSky[i], cols[i])
+        i = i + 1
+    var lv = level / 46.0
+    set_fill(hGround[0], paint(mixc([7, 10, 18], [62, 46, 36], lv * 0.34)))
+    set_fill(hGround[1], paint(mixc([8, 11, 20], [52, 38, 30], lv * 0.38)))
+    set_fill(hGround[2], paint(mixc([10, 14, 24], [42, 31, 26], lv * 0.42)))
+    set_fill(hGround[3], paint(mixc([11, 16, 26], [34, 26, 24], lv * 0.45)))
+    set_fill(hGround[4], paint(mixc([16, 22, 34], C_GOLD, lv * 0.38)))
+    var pool = 76 + 170 * lv
+    cv.coords(hGround[4], W / 2 - pool, BASE_Y + 6, W / 2 + pool, BASE_Y + 70)
+    var k = 10
+    var j = 0
+    while j < len(hMoon) - 1
+        var f = 1.0 - k / 11.5
+        set_fill(hMoon[j], pal_glow[q(f * f * 0.26 + lv * 0.55, 40)])
+        k = k - 1
+        j = j + 1
+    set_fill(hMoon[len(hMoon) - 1], paint(mixc([252, 248, 232], C_GOLD, lv * 0.60)))
+    anim_stars()
+
+def apply_hud()
+    var want = 1
+    if state != "play"
+        want = 0
+    if hud_state == want
+        return
+    global set hud_state = want
+    var i = 0
+    while i < len(hHud)
+        var k = hHud[i]["k"]
+        if k == "banner"
+            if want == 0
+                show_item(hHud[i]["id"], false)
+        elif k == "edgeT" or k == "edgeB" or k == "edgeL" or k == "edgeR"
+            if want == 0
+                show_item(hHud[i]["id"], false)
+        else
+            show_item(hHud[i]["id"], want == 1)
+        i = i + 1
+
+def apply_ui()
+    # 标题 / 胜利 / 失败 的文字层，状态一变就重建
+    if cv == none
+        return
+    cv.delete("ui")
+    global set hUi = []
+    if state == "title"
+        hUi.append({"k": "t1", "id": cv.create_text(W / 2, 138, "-anchor", "c", "-text", "点亮生命树",
+                    "-fill", pal_glow[36], "-font", "SimHei -92 bold", "-tags", "ui")})
+        hUi.append({"k": "t2", "id": cv.create_text(W / 2, 216, "-anchor", "c", "-text", "让每一根枝头，都重新亮起",
+                    "-fill", pal_text[30], "-font", "KaiTi -36", "-tags", "ui")})
+        hUi.append({"k": "div", "id": cv.create_line(W / 2 - 210, 250, W / 2 + 210, 250,
+                    "-fill", pal_gold[16], "-width", 1, "-tags", "ui")})
+        var lines = ["枝头会冒出光苞，趁它熄灭前点一下",
+                     "连续点亮可叠加连击，分数成倍增长",
+                     "金色光苞更值钱，但熄灭得更快",
+                     "漏掉光苞会损失生命之息，漏光即败"]
+        var i = 0
+        while i < len(lines)
+            hUi.append({"k": "rule", "id": cv.create_text(W / 2, 298 + i * 40, "-anchor", "c",
+                        "-text", lines[i], "-fill", pal_text[26],
+                        "-font", "SimHei -23", "-tags", "ui")})
+            i = i + 1
+        hUi.append({"k": "go", "id": cv.create_text(W / 2, 468, "-anchor", "c", "-text", "点击任意处开始",
+                    "-fill", pal_glow[34], "-font", "SimHei -34 bold", "-tags", "ui")})
+        hUi.append({"k": "foot", "id": cv.create_text(34, H - 18, "-anchor", "sw",
+                    "-text", "Impor (I++) 5.6.0　·　tkinter 画布 1440×900　·　纯 Impor 编写",
+                    "-fill", pal_text[14], "-font", "SimHei -18", "-tags", "ui")})
+    if state == "win"
+        hUi.append({"k": "w1", "id": cv.create_text(W / 2, 108, "-anchor", "c", "-text", "生命树点亮了",
+                    "-fill", pal_glow[39], "-font", "SimHei -82 bold", "-tags", "ui")})
+        hUi.append({"k": "w2", "id": cv.create_text(W / 2, 180, "-anchor", "c", "-text", "三十二根枝头，一寸一寸亮到天光",
+                    "-fill", pal_text[32], "-font", "KaiTi -34", "-tags", "ui")})
+        hUi.append({"k": "w3", "id": cv.create_text(W / 2, 246, "-anchor", "c",
+                    "-text", "得分　" + to_str(score) + "　　最高连击　×" + to_str(best_combo),
+                    "-fill", pal_gold[36], "-font", "SimHei -32 bold", "-tags", "ui")})
+        hUi.append({"k": "wgo", "id": cv.create_text(34, H - 18, "-anchor", "sw",
+                    "-text", "点击 / 按 R 再点一次　·　Esc 退出", "-fill", pal_glow[30], "-font", "SimHei -24 bold", "-tags", "ui")})
+    if state == "lose"
+        hUi.append({"k": "l1", "id": cv.create_text(W / 2, 118, "-anchor", "c", "-text", "生命树重归沉睡",
+                    "-fill", pal_rose[28], "-font", "SimHei -76 bold", "-tags", "ui")})
+        hUi.append({"k": "l2", "id": cv.create_text(W / 2, 194, "-anchor", "c", "-text", "珠光散尽，枝条又暗了下去",
+                    "-fill", pal_text[30], "-font", "KaiTi -34", "-tags", "ui")})
+        hUi.append({"k": "l3", "id": cv.create_text(W / 2, 258, "-anchor", "c",
+                    "-text", "得分　" + to_str(score) + "　　点亮　" + to_str(lit_count) + " / " + to_str(total_tips),
+                    "-fill", pal_gold[34], "-font", "SimHei -32 bold", "-tags", "ui")})
+        hUi.append({"k": "lgo", "id": cv.create_text(34, H - 18, "-anchor", "sw",
+                    "-text", "点击 / 按 R 重来一次　·　Esc 退出", "-fill", pal_glow[30], "-font", "SimHei -24 bold", "-tags", "ui")})
+    apply_hud()
+    sync_hud()
+
+def sync_hud()
+    # 只在数值真的变了才动图元，能省掉大量 Tcl 调用
+    var sig = to_str(lit_count) + "|" + to_str(score) + "|" + to_str(combo) + "|" + to_str(stage) + "|" + to_str(breath)
+    if sig == hud_sig
+        return
+    global set hud_sig = sig
+    cv.itemconfig(hud_item("label"), {"text": "光辉　" + to_str(lit_count) + " / " + to_str(total_tips)})
+    cv.itemconfig(hud_item("combo"), {"text": "连击　×" + to_str(combo)})
+    cv.itemconfig(hud_item("stage"), {"text": "第 " + to_str(stage) + " 阶 · " + stage_name(stage)})
+    cv.itemconfig(hud_item("score"), {"text": "得分　" + to_str(score)})
+    var frac = 0.0
+    if total_tips > 0
+        frac = lit_count / (total_tips * 1.0)
+    cv.coords(hud_item("barfill"), 46, 66, 46 + 340 * frac, 78)
+    var i = 0
+    while i < CAP_BREATH
+        var id = hud_slot("breath", i)
+        if i < breath
+            cv.itemconfig(id, {"fill": S_BREATH_ON, "outline": ""})
+        else
+            cv.itemconfig(id, {"fill": S_BREATH_OFF, "outline": S_BREATH_EDGE})
+        i = i + 1
+
+def anim_hud()
+    # 漏苞红光：状态没变就不碰图元
+    var want_edge = miss_flash > 0
+    if want_edge
+        var f = miss_flash / 12.0
+        var c = pal_rose[q(f * 0.85, 32)]
+        show_item(hud_item("edgeT"), true)
+        show_item(hud_item("edgeB"), true)
+        show_item(hud_item("edgeL"), true)
+        show_item(hud_item("edgeR"), true)
+        set_fill(hud_item("edgeT"), c)
+        set_fill(hud_item("edgeB"), c)
+        set_fill(hud_item("edgeL"), c)
+        set_fill(hud_item("edgeR"), c)
+    else
+        if edge_on
+            show_item(hud_item("edgeT"), false)
+            show_item(hud_item("edgeB"), false)
+            show_item(hud_item("edgeL"), false)
+            show_item(hud_item("edgeR"), false)
+    global set edge_on = want_edge
+    # 阶进横幅淡出
+    var bid = hud_item("banner")
+    if banner_left > 0
+        show_item(bid, true)
+        var fb = banner_left / 110.0
+        set_fill(bid, pal_glow[q(fb * 0.92 + 0.06, 40)])
+    else
+        if banner_on
+            show_item(bid, false)
+    global set banner_on = banner_left > 0
+
+def anim_ui()
+    var i = 0
+    while i < len(hUi)
+        var k = hUi[i]["k"]
+        if k == "go"
+            var a = 0.5 + 0.5 * sind(frame * 3.2)
+            set_fill(hUi[i]["id"], pal_glow[q(0.45 + a * 0.55, 40)])
+        if k == "w1"
+            var f = 1.0
+            if win_timer < 40
+                f = win_timer / 40.0
+            set_fill(hUi[i]["id"], pal_glow[q(f * 0.98 + 0.02, 40)])
+        if k == "wgo"
+            var a2 = 0.5 + 0.5 * sind(frame * 3.2)
+            set_fill(hUi[i]["id"], pal_glow[q(a2 * 0.9 + 0.05, 40)])
+        if k == "lgo"
+            var a3 = 0.5 + 0.5 * sind(frame * 3.2)
+            set_fill(hUi[i]["id"], pal_glow[q(a3 * 0.9 + 0.05, 40)])
+        i = i + 1
+
+
+# ==================== 主循环 ====================
+
+def tick()
+    var t0 = clock()
+    global set frame = frame + 1
+    # ---- 固定步长推进逻辑：帧率高时多步、帧率低时补步，游戏速度始终一致 ----
+    var now = clock()
+    if logic_last <= 0.0
+        global set logic_last = now
+    global set logic_acc = logic_acc + (now - logic_last)
+    global set logic_last = now
+    if logic_acc > 0.30
+        global set logic_acc = 0.30
+    var steps = 0
+    while logic_acc >= STEP and steps < 3
+        global set logic_acc = logic_acc - STEP
+        step_motes()
+        if state == "play"
+            step_play()
+        elif state == "win"
+            global set win_timer = win_timer + 1
+            if win_timer % 8 == 0 and win_timer < 220
+                spawn_rain()
+            step_particles()
+        elif state == "lose"
+            step_particles()
+        steps = steps + 1
+    apply_sky()
+    # 星星只在天空亮度变化时刷新（不再逐帧闪烁），省下整片天空的重绘
+    # 树冠光点隔帧脉动：脉动本来就慢，肉眼看不出差别，重绘量减半
+    if frame % 2 == 0
+        anim_tips()
+    if frame % 3 == 0
+        anim_motes()
+    anim_particles()
+    if state != "title"
+        sync_hud()
+        anim_hud()
+    anim_ui()
+    if perf_mode
+        global set perf_sum = perf_sum + (clock() - t0)
+        global set perf_n = perf_n + 1
+        if perf_n >= 150
+            print("脚本每帧耗时毫秒:", round(perf_sum / perf_n * 1000.0))
+            root.destroy()
+            return
+    if fps2_mode
+        var tt = clock()
+        if last_frame_t > 0.0
+            global set real_sum = real_sum + (tt - last_frame_t)
+            global set real_n = real_n + 1
+        global set last_frame_t = tt
+        if real_n >= 120
+            var avg = real_sum / real_n
+            print("真实帧间隔毫秒:", round(avg * 1000.0), " 实测帧率:", round(1.0 / avg))
+            root.destroy()
+            return
+    root.after(TICK, tick)
+
+
+# ==================== 输入 ====================
+
+def on_click(ev)
+    if state == "title"
+        enter_game()
+        return
+    if state == "win" or state == "lose"
+        enter_game()
+        return
+    var best = -1
+    var bd = 9999.0
+    var i = 0
+    while i < len(tips)
+        var t = tips[i]
+        if t["bud"]
+            var d = distance(ev.x, ev.y, t["x"], t["y"])
+            if d < 34.0 and d < bd
+                bd = d
+                best = i
+        i = i + 1
+    if best >= 0
+        ignite(best)
+    else
+        add_ring(ev.x, ev.y, 0, 0.9, 16)
+
+def on_key(ev)
+    if ev.keysym == "r" or ev.keysym == "R"
+        enter_game()
+    if ev.keysym == "Escape"
+        root.destroy()
+
+def enter_game()
+    if scene_scale != 1.0
+        build_scene(1.0)
+    reset_game()
+
+
+# ==================== 标题页的小树 / 调试画面 ====================
+
+def start_demo()
+    enter_game()
+    var i = 0
+    while i < 18
+        var t = tips[i]
+        t["lit"] = true
+        show_lit(t)
+        i = i + 1
+    global set lit_count = 18
+    global set stage = 3
+    global set score = 1260
+    global set combo = 4
+    global set combo_timer = 80
+    global set breath = 5
+    global set banner_left = 0
+    refresh_branches()
+    var a1 = tips[24]
+    spawn_at(a1, false, 420, 330)
+    var a2 = tips[26]
+    spawn_at(a2, true, 330, 240)
+    var a3 = tips[28]
+    spawn_at(a3, false, 460, 400)
+
+def spawn_at(t, gold, life, left)
+    t["bud"] = true
+    t["gold"] = gold
+    t["bud_max"] = life
+    t["bud_left"] = left
+    t["bvis"] = true
+    show_item(t["dot"], false)
+    show_bud(t)
+
+def start_view(mode)
+    enter_game()
+    var i = 0
+    while i < len(tips)
+        var t = tips[i]
+        t["lit"] = true
+        show_lit(t)
+        i = i + 1
+    global set lit_count = len(tips)
+    global set stage = 4
+    global set score = 1760
+    global set best_combo = 12
+    global set breath = 6
+    global set banner_left = 0
+    refresh_branches()
+    if mode == "lose"
+        var j = 0
+        while j < 14
+            var t2 = tips[j]
+            t2["lit"] = false
+            show_item(t2["rg0"], false)
+            show_item(t2["rg1"], false)
+            show_item(t2["rg2"], false)
+            show_item(t2["rg3"], false)
+            show_item(t2["core"], false)
+            j = j + 1
+        global set lit_count = 18
+        global set state = "lose"
+        global set breath = 0
+        refresh_branches()
+    else
+        global set state = "win"
+        global set win_timer = 70
+    apply_ui()
+
+
+# ==================== 冒烟测试 ====================
+
+def run_smoke(dumb)
+    reset_game()
+    var frames = 0
+    while frames < 4000 and state == "play"
+        global set frame = frame + 1
+        step_play()
+        if dumb == false
+            var i = 0
+            while i < len(tips)
+                var t = tips[i]
+                if t["bud"] and t["bud_max"] - t["bud_left"] >= 11
+                    ignite(i)
+                    i = len(tips) + 1
+                else
+                    i = i + 1
+        frames = frames + 1
+    print("SMOKE 结果:", state, " 帧数:", frames, " 点亮:", lit_count,
+          " 得分:", score, " 最高连击:", best_combo, " 生命之息:", breath)
+
+
+# ==================== 启动 ====================
+
+var all_args = args()
+var is_smoke = false
+var dumb = false
+var demo = false
+var view = ""
+for a in all_args
+    if a == "--smoke"
+        is_smoke = true
+    if a == "--dumb"
+        dumb = true
+    if a == "--demo"
+        demo = true
+    if a == "--view-win"
+        view = "win"
+    if a == "--view-lose"
+        view = "lose"
+    if a == "--perf"
+        perf_mode = true
+    if a == "--fps2"
+        fps2_mode = true
+
+build_palettes()
+build_tree()
+init_stars()
+init_motes()
+
+if is_smoke
+    run_smoke(dumb)
+else
+    try
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    catch err
+        ctypes.windll.user32.SetProcessDPIAware()
+    root = tkinter.Tk()
+    root.title("Impor · 点亮生命树")
+    root.resizable(0, 0)
+    cv = tkinter.Canvas(root, {"width": W, "height": H, "bg": "#0a101c", "highlightthickness": 0})
+    cv.pack()
+    if demo
+        build_scene(1.0)
+        start_demo()
+    elif view != ""
+        build_scene(1.0)
+        start_view(view)
+    else
+        build_scene(0.54)
+    print("BOOT 状态:", state, " 缩放:", scene_scale, " UI项:", len(hUi), " 参数:", all_args)
+    root.bind("<Button-1>", on_click)
+    root.bind("<KeyPress>", on_key)
+    root.after(TICK, tick)
+    root.mainloop()
+    print("已退出")

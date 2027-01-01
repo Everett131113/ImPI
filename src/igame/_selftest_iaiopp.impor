@@ -1,0 +1,124 @@
+// Igame/_selftest_iaiopp.impor —— iaiopp（IAI 训练出来的着法评分层）自测
+//   cd Igame ; py -3.11 "…\Impor 5.17.0\Impor.py" run _selftest_iaiopp.impor
+// 前置：ai\xq_score.json 已由 ai\train_xq.impor 生成
+
+import iaiopp
+
+var g_pass = 0
+var g_fail = 0
+
+def check(name, cond)
+    if cond == true
+        set g_pass = g_pass + 1
+        print("  PASS  " + name)
+    else
+        set g_fail = g_fail + 1
+        print("  FAIL  " + name)
+
+print("== iaiopp 自测 ==")
+
+check("默认未加载", iaiopp.ready() == false)
+var ok = iaiopp.load("ai/xq_score.json")
+check("加载权重成功", ok == true)
+check("加载后 ready", iaiopp.ready() == true)
+
+var inf = iaiopp.info()
+check("n=93（反吃风险版权重）", inf["n"] == 93)
+check("隐含层宽 > 0", inf["h"] > 0)
+
+// 编码：空盘全 0（盘面 90 维，落后的 3 维是落点/子力，由 risk_after 补）
+var empty = []
+var i = 0
+while i < 90
+    arrappend(empty, 0)
+    set i = i + 1
+var xe = iaiopp.encode(empty, 1)
+check("空盘编码长度 90", len(xe) == 90)
+arrappend(xe, 0.0)
+arrappend(xe, 0.0)
+arrappend(xe, 0.0)
+check("补齐后 93 维", len(xe) == 93)
+var re = iaiopp.risk_of(iaiopp.forward(xe))
+check("空盘风险落在 0..1", re > 0.0 and re < 1.0)
+
+// 编码方向：本方子为正、对方为负
+var b = []
+set i = 0
+while i < 90
+    arrappend(b, 0)
+    set i = i + 1
+set b[60] = 5    // 红车
+set b[20] = 15   // 黑车
+var x1 = iaiopp.encode(b, 1)
+var x2 = iaiopp.encode(b, 2)
+check("红方视角：红车为正", x1[60] > 0.0)
+check("红方视角：黑车为负", x1[20] < 0.0)
+check("黑方视角：红车为负", x2[60] < 0.0)
+check("黑方视角：黑车为正", x2[20] > 0.0)
+
+// encode_after：虚拟走子不动原盘面
+var before = b[60]
+var xa = iaiopp.encode_after(b, 1, 60, 58)
+check("虚拟走子后原格归零", xa[60] == 0.0)
+check("虚拟走子后目标格接手", xa[58] > 0.0)
+check("原盘面未被修改", b[60] == before)
+
+// 反吃风险：构造两个只有局部攻击关系不同的局面，看网络判不判得出来
+// 局面 = 初始布局；红车在 (5,4)=49；黑马在 (7,1)=64
+//   (7,1) 的马攻击 (5,0)=45 和 (5,2)=47 —— 红车走 49→45 会落马口
+//   红车走 49→52（同在第 5 行右端）—— 马够不着，安全
+var b2 = []
+set i = 0
+while i < 90
+    arrappend(b2, 0)
+    set i = i + 1
+set b2[0] = 15
+set b2[2] = 13
+set b2[3] = 12
+set b2[4] = 11
+set b2[5] = 12
+set b2[6] = 13
+set b2[8] = 15
+set b2[19] = 16
+set b2[25] = 16
+set b2[51] = 17
+set b2[53] = 17
+set b2[64] = 14
+set b2[49] = 5
+set b2[82] = 4
+set b2[83] = 3
+set b2[84] = 2
+set b2[85] = 1
+set b2[86] = 2
+set b2[87] = 3
+set b2[88] = 4
+set b2[89] = 5
+set b2[66] = 6
+set b2[70] = 6
+set b2[36] = 7
+set b2[38] = 7
+set b2[40] = 7
+set b2[42] = 7
+set b2[44] = 7
+var r_danger = iaiopp.risk_after(b2, 1, 49, 45)
+var r_safe = iaiopp.risk_after(b2, 1, 49, 52)
+check("落在马口的风险高于安全格", r_danger > r_safe)
+print("    马口风险=" + to_str(r_danger) + "  安全格风险=" + to_str(r_safe))
+check("风险值在 0..1 之间", r_danger >= 0.0 and r_danger <= 1.0)
+
+// sigmoid 近似本身
+check("risk_of(0)=0.5", iaiopp.risk_of(0.0) == 0.5)
+check("risk_of(4)>0.95", iaiopp.risk_of(4.0) > 0.95)
+check("risk_of(-4)<0.05", iaiopp.risk_of(0.0 - 4.0) < 0.05)
+
+// 前向稳定性：极端输入不产生 nan/inf
+var big = []
+set i = 0
+while i < 93
+    arrappend(big, 5.0)
+    set i = i + 1
+var rb = iaiopp.risk_of(iaiopp.forward(big))
+check("极端输入风险仍在 0..1", rb > 0.0 and rb < 1.0)
+
+print("== 结果 ==")
+print("  通过 " + to_str(g_pass) + " / 失败 " + to_str(g_fail))

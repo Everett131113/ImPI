@@ -1,0 +1,547 @@
+// imporml_lm.impor — ImporLM-mini：字符级 Transformer 语言模型（W3 第 1 条）
+//
+// 目标不是通用能力，是把「Impor 写 AI」这件事真正跑通一次：
+//   读仓里的 .impor 源码当语料 → 训练一个字节级 Transformer → 存 .iwa 权重
+//   → 给定前缀续写，续出来的东西要是合法的 Impor 代码片段。
+//
+// 规模是按本机（无 GPU、AMD 核显、15GB 内存）定的，能在一个会话内跑完；
+// 放大到 d=128 / 4 层 / T=256 只改下面几个常量，其余不用动。
+//
+// 零件全部来自 ImporML：Embedding、LayerNorm1d、xavier/zero_param、linear、
+// matmul、softmax_t、softmax_xent、Adam —— 反向传播走 ImporML 的 autograd，
+// 本文件只负责把 Transformer 的骨架拼起来，以及补上 ImporML 层里没有的
+// causal mask。
+//
+// 参数必须用 xavier / zero_param 造：core.uniform 与 core.zeros 产出的
+// Tensor 是 req=false 的常量，拿不到梯度（这是 ImporML 的既有口径）。
+
+import imporml as ai
+
+var VOCAB = 256
+var DIM = 32
+var LAYERS = 2
+var TL = 32
+var STEPS = 2000
+var LR = 0.001
+var TEMP = 0.8
+var CORPUS_LIMIT = 48000
+var GEN_LEN = 64
+var EVAL_WINDOWS = 24
+var MODE = "complete"
+
+// causal mask：第 i 行只能看 j <= i，j > i 的分数压到极小
+def build_mask(tl)
+    var flat = arrfill(tl * tl, 0.0)
+    var i = 0
+    while i < tl
+        var j = 0
+        while j < tl
+            if j > i
+                set flat[i * tl + j] = 0.0 - 1000000000.0
+            j += 1
+        i += 1
+    return ai.from_flat(flat, tl, tl)
+
+// 位置编码：第 j 维用 sin(i / 10000^(2*floor(j/2)/dim))
+def build_pos(tl, dim)
+    var flat = arrfill(tl * dim, 0.0)
+    var i = 0
+    while i < tl
+        var j = 0
+        while j < dim
+            var pair = j / 2
+            var freq = 1.0 / ai.powf(10000.0, pair * 2.0 / dim)
+            set flat[i * dim + j] = sin(i * freq)
+            j += 1
+        i += 1
+    return ai.from_flat(flat, tl, dim)
+
+class MiniLM
+    def __init__(vocab, dim, layers, tl)
+        set self.vocab = vocab
+        set self.dim = dim
+        set self.layers = layers
+        set self.tl = tl
+        set self.emb = ai.embedding(vocab, dim)
+        set self.pos = build_pos(tl, dim)
+        set self.mask = build_mask(tl)
+        set self.sc = 1.0 / ai.sqrt(dim)
+        set self.wq = []
+        set self.wk = []
+        set self.wv = []
+        set self.wo = []
+        set self.bq = []
+        set self.bk = []
+        set self.bv = []
+        set self.bo = []
+        set self.f1 = []
+        set self.b1 = []
+        set self.f2 = []
+        set self.b2 = []
+        set self.ln1 = []
+        set self.ln2 = []
+        var li = 0
+        while li < layers
+            arrappend(self.wq, ai.xavier(dim, dim))
+            arrappend(self.wk, ai.xavier(dim, dim))
+            arrappend(self.wv, ai.xavier(dim, dim))
+            arrappend(self.wo, ai.xavier(dim, dim))
+            arrappend(self.bq, ai.zero_param(dim))
+            arrappend(self.bk, ai.zero_param(dim))
+            arrappend(self.bv, ai.zero_param(dim))
+            arrappend(self.bo, ai.zero_param(dim))
+            arrappend(self.f1, ai.xavier(dim, dim * 4))
+            arrappend(self.b1, ai.zero_param(dim * 4))
+            arrappend(self.f2, ai.xavier(dim * 4, dim))
+            arrappend(self.b2, ai.zero_param(dim))
+            arrappend(self.ln1, ai.layernorm(dim))
+            arrappend(self.ln2, ai.layernorm(dim))
+            li += 1
+        set self.wout = ai.xavier(dim, vocab)
+        set self.bout = ai.zero_param(vocab)
+
+    def all_params()
+        var out = []
+        for t in self.emb.params()
+            arrappend(out, t)
+        var li = 0
+        while li < self.layers
+            arrappend(out, self.wq[li])
+            arrappend(out, self.wk[li])
+            arrappend(out, self.wv[li])
+            arrappend(out, self.wo[li])
+            arrappend(out, self.bq[li])
+            arrappend(out, self.bk[li])
+            arrappend(out, self.bv[li])
+            arrappend(out, self.bo[li])
+            arrappend(out, self.f1[li])
+            arrappend(out, self.b1[li])
+            arrappend(out, self.f2[li])
+            arrappend(out, self.b2[li])
+            for t in self.ln1[li].params()
+                arrappend(out, t)
+            for t in self.ln2[li].params()
+                arrappend(out, t)
+            li += 1
+        arrappend(out, self.wout)
+        arrappend(out, self.bout)
+        return out
+
+    // 单层因果自注意力：scores 上三角压到 -1e9 再按行 softmax
+    def attn(li, x)
+        var q = ai.linear(x, self.wq[li], self.bq[li])
+        var k = ai.linear(x, self.wk[li], self.bk[li])
+        var v = ai.linear(x, self.wv[li], self.bv[li])
+        var s = ai.scale(ai.matmul(q, ai.transpose(k)), self.sc)
+        var m = ai.add(s, self.mask)
+        var p = ai.softmax_t(m)
+        var ctx = ai.matmul(p, v)
+        return ai.linear(ctx, self.wo[li], self.bo[li])
+
+    def ffn(li, x)
+        var h = ai.linear(x, self.f1[li], self.b1[li])
+        var r = ai.relu(h)
+        return ai.linear(r, self.f2[li], self.b2[li])
+
+    def forward(ids)
+        var h = self.emb.forward(ids)
+        h = ai.add(h, self.pos)
+        var li = 0
+        while li < self.layers
+            var a = self.attn(li, h)
+            h = self.ln1[li].forward(ai.add(h, a))
+            var f = self.ffn(li, h)
+            h = self.ln2[li].forward(ai.add(h, f))
+            li += 1
+        return ai.linear(h, self.wout, self.bout)
+
+// 读语料：把 .impor 源码摊成字节序列。只取 ASCII（b < 128）：中文在 UTF-8 里是多字节，
+// 一个字节单独拿出来既不是完整字符、也会把词表一半容量浪费在注释上；而这个模型要学的是
+// 关键字、缩进和括号，ASCII 就够。
+def load_corpus(files, limit)
+    var bytes = []
+    for f in files
+        var s = read_file(f)
+        if s != nil
+            for b in strbytes(s)
+                if b < 128 and len(bytes) < limit
+                    arrappend(bytes, b)
+    return bytes
+
+// 从 logits 的最后一行按温度采样（以最大值为基准，避免 exp 溢出）
+def sample_next(lg, temp, vocab)
+    var base =(lg.rows - 1) * vocab
+    var mx = lg.data[base]
+    var j = 1
+    while j < vocab
+        if lg.data[base + j] > mx
+            mx = lg.data[base + j]
+        j += 1
+    var e = []
+    var s = 0.0
+    j = 0
+    while j < vocab
+        var v = exp((lg.data[base + j] - mx) / temp)
+        arrappend(e, v)
+        s = s + v
+        j += 1
+    var r = ai.randf() * s
+    var pick = 0
+    var acc = e[0]
+    while acc < r and pick < vocab - 1
+        pick += 1
+        acc = acc + e[pick]
+    return pick
+
+// 评估：一个窗口一次 forward 出 TL 个「下一字节」预测；排名 = 1 + 比 y 大的字节数
+def eval_hits(ids, model, windows, vocab)
+    var span = len(ids) - TL - 1
+    if span < 1
+        return[0.0, 0.0, 0]
+    var t1 = 0
+    var t5 = 0
+    var total = 0
+    var w = 0
+    while w < windows
+        var st =(w * 617 + 7) % span
+        var xs = []
+        var i = 0
+        while i < TL
+            arrappend(xs, ids[st + i])
+            i += 1
+        var lg = model.forward(xs)
+        var r = 0
+        while r < TL
+            var y = ids[st + r + 1]
+            var base = r * vocab
+            var yv = lg.data[base + y]
+            var rank = 1
+            var k = 0
+            while k < vocab
+                if lg.data[base + k] > yv
+                    rank += 1
+                k += 1
+            if rank == 1
+                t1 += 1
+            if rank <= 5
+                t5 += 1
+            total += 1
+            r += 1
+        w += 1
+    var a1 = 0.0
+    var a5 = 0.0
+    if total > 0
+        a1 = t1 * 1.0 / total
+        a5 = t5 * 1.0 / total
+    return[a1, a5, total]
+
+// 基线：全猜最常见字节能拿多少——用来判断模型是不是只学到了先验分布
+def most_common(ids, vocab)
+    var cnt = arrfill(vocab, 0)
+    for b in ids
+        set cnt[b] = cnt[b] + 1
+    var best = 0
+    var k = 1
+    while k < vocab
+        if cnt[k] > cnt[best]
+            best = k
+        k += 1
+    var rate = 0.0
+    if len(ids) > 0
+        rate = cnt[best] * 1.0 / len(ids)
+    return[best, rate]
+def bytes_to_str(seq)
+    var out = ""
+    for b in seq
+        out = out + to_str(chr(b))
+    return out
+
+// 补全模式：加载已有权重，对一个没参与训练的文件做补全，并与真值并排对比
+// teacher forcing：每一步都用真值往前滚，看「上下文正确时每步猜中多少」
+// 自由续写：用模型自己的输出往前滚，看真实补全 32 字节会漂多远
+// 阈值扫描：每个位置算 top-1 的 softmax 概率，统计「覆盖率（有多少位置会给建议）」与「精度（给了建议的对不对）」
+def sweep_threshold(ids, model, windows, vocab)
+    var span = len(ids) - TL - 1
+    if span < 1
+        return[]
+    var probs = []
+    var hits = []
+    var w = 0
+    while w < windows
+        var st =(w * 617 + 7) % span
+        var xs = []
+        var i = 0
+        while i < TL
+            arrappend(xs, ids[st + i])
+            i += 1
+        var lg = model.forward(xs)
+        var r = 0
+        while r < TL
+            var y = ids[st + r + 1]
+            var base = r * vocab
+            var top = 0
+            var j = 1
+            while j < vocab
+                if lg.data[base + j] > lg.data[base + top]
+                    top = j
+                j += 1
+            var s = 0.0
+            j = 0
+            while j < vocab
+                s = s + exp(lg.data[base + j] - lg.data[base + top])
+                j += 1
+            arrappend(probs, 1.0 / s)
+            if top == y
+                arrappend(hits, 1)
+            else
+                arrappend(hits, 0)
+            r += 1
+        w += 1
+    var out = []
+    var levels = [0.15, 0.25, 0.35, 0.45, 0.55, 0.7]
+    for th in levels
+        var cov = 0
+        var ok = 0
+        var k = 0
+        while k < len(probs)
+            if probs[k] >= th
+                cov += 1
+                if hits[k] == 1
+                    ok += 1
+            k += 1
+        var cr = 0.0
+        var ar = 0.0
+        if len(probs) > 0
+            cr = cov * 1.0 / len(probs)
+        if cov > 0
+            ar = ok * 1.0 / cov
+        arrappend(out,[th, cr, ar, cov])
+    return out
+
+// 限长补全：最多 max_new 个字节，任一步 top-1 概率低于 min_p 就立刻收手（返回已确定的部分）
+def complete_at(ids, model, at, max_new, vocab, min_p)
+    var win = []
+    var i = 0
+    while i < TL
+        arrappend(win, ids[at + i])
+        i += 1
+    var out = ""
+    var steps = 0
+    var k = 0
+    while k < max_new
+        var lg = model.forward(win)
+        var base =(TL - 1) * vocab
+        var top = 0
+        var j = 1
+        while j < vocab
+            if lg.data[base + j] > lg.data[base + top]
+                top = j
+            j += 1
+        var s = 0.0
+        j = 0
+        while j < vocab
+            s = s + exp(lg.data[base + j] - lg.data[base + top])
+            j += 1
+        if 1.0 / s < min_p
+            return[out, steps]
+        out = out + to_str(chr(top))
+        var m = 1
+        while m < TL
+            set win[m - 1] = win[m]
+            m += 1
+        set win[TL - 1] = top
+        steps += 1
+        k += 1
+    return[out, steps]
+def run_complete()
+    var model = new MiniLM(VOCAB, DIM, LAYERS, TL)
+    var ps = model.all_params()
+    if file_size("imporml_mini.iwa") < 1
+        print("找不到 imporml_mini.iwa，请先跑训练模式")
+        return 1
+    ai.load_into("imporml_mini.iwa", ps)
+    print("权重已加载：" + to_str(file_size("imporml_mini.iwa")) + " 字节")
+
+    var ids = load_corpus(["iwa_data.impor"], CORPUS_LIMIT)
+    print("目标文件字节数：" + to_str(len(ids)) + "（未参与训练）")
+    if len(ids) < TL + 40
+        print("目标文件太短")
+        return 1
+    var at = 2000
+    var truth = []
+    var k = 0
+    while k < GEN_LEN
+        arrappend(truth, ids[at + TL + k])
+        k += 1
+    var ctxs = []
+    k = 0
+    while k < TL
+        arrappend(ctxs, ids[at + k])
+        k += 1
+    print("上下文：" + bytes_to_str(ctxs))
+    print("真实后续：" + bytes_to_str(truth))
+
+    var ta = now_us()
+    // A. teacher forcing
+    var win = []
+    k = 0
+    while k < TL
+        arrappend(win, ids[at + k])
+        k += 1
+    var preds = []
+    var right = 0
+    k = 0
+    while k < GEN_LEN
+        var lg = model.forward(win)
+        var base =(TL - 1) * VOCAB
+        var best = 0
+        var bv = lg.data[base]
+        var j = 1
+        while j < VOCAB
+            if lg.data[base + j] > bv
+                bv = lg.data[base + j]
+                best = j
+            j += 1
+        arrappend(preds, best)
+        if best == ids[at + TL + k]
+            right += 1
+        var m = 1
+        while m < TL
+            set win[m - 1] = win[m]
+            m += 1
+        set win[TL - 1] = ids[at + TL + k]
+        k += 1
+    print("预测（真值滚）：" + bytes_to_str(preds))
+    print("逐字节命中：" + to_str(right) + " / " + to_str(GEN_LEN))
+    var ta_end = now_us()
+    print("A 段 64 步耗时：" + to_str((ta_end - ta) / 1000.0) + " ms   单步：" + to_str((ta_end - ta) / 64000.0) + " ms")
+    // B. 自由续写
+    var win2 = []
+    k = 0
+    while k < TL
+        arrappend(win2, ids[at + k])
+        k += 1
+    var free = []
+    k = 0
+    while k < GEN_LEN
+        var lg2 = model.forward(win2)
+        var base2 =(TL - 1) * VOCAB
+        var best2 = 0
+        var bv2 = lg2.data[base2]
+        var j2 = 1
+        while j2 < VOCAB
+            if lg2.data[base2 + j2] > bv2
+                bv2 = lg2.data[base2 + j2]
+                best2 = j2
+            j2 += 1
+        arrappend(free, best2)
+        var m2 = 1
+        while m2 < TL
+            set win2[m2 - 1] = win2[m2]
+            m2 += 1
+        set win2[TL - 1] = best2
+        k += 1
+    print("自由续写：" + bytes_to_str(free))
+    // 阈值扫描：决定「什么时候该给建议」
+    var sw = sweep_threshold(ids, model, EVAL_WINDOWS, VOCAB)
+    print("阈值   覆盖率   精度   （留出集 " + to_str(EVAL_WINDOWS * TL) + " 个位置）")
+    for row in sw
+        print(" " + to_str(row[0]) + "    " + to_str(row[1]) + "    " + to_str(row[2]))
+    // 限长补全演示：阈值 0.45、最多 4 字节
+    print("限长补全（≤4 字节，阈值 0.45）：")
+    var at2 = 2000
+    var kk = 0
+    while kk < 6
+        var cr = complete_at(ids, model, at2 + kk * 97, 4, VOCAB, 0.45)
+        var tail_seg = ""
+        var q = 0
+        while q < 6
+            tail_seg = tail_seg + to_str(chr(ids[at2 + kk * 97 + TL + q]))
+            q += 1
+        if len(cr[0]) > 0
+            print("  [" + to_str(len(cr[0])) + "B] 真实> " + tail_seg + "  建议> " + cr[0])
+        else
+            print("  [--] 真实> " + tail_seg + "  不给建议")
+        kk += 1
+    return 0
+def main()
+    if MODE == "complete"
+        return run_complete()
+    var files = ["iwa_util.impor", "iwa_metrics.impor", "iwa_io.impor", "iwa_loss.impor",
+                 "iwa_train.impor", "iwa_math.impor", "iwa_nn.impor", "iwa_optim.impor"]
+    var files_h = ["iwa_export.impor", "iwa_data.impor"]
+    var ids = load_corpus(files, CORPUS_LIMIT)
+    var hold = load_corpus(files_h, CORPUS_LIMIT)
+    print("训练语料：" + to_str(len(ids)) + " 字节   留出集：" + to_str(len(hold)) + " 字节")
+    if len(ids) < TL + 2
+        print("语料太短，无法训练")
+        return 1
+
+    ai.set_seed(1234)
+    var model = new MiniLM(VOCAB, DIM, LAYERS, TL)
+    var ps = model.all_params()
+    print("参数量：" + to_str(len(ps)))
+    var opt = ai.adam(ps, LR)
+
+    var step = 0
+    var t0 = now_ms()
+    var last_loss = 0.0
+    while step < STEPS
+        var span = len(ids) - TL - 1
+        var st =(step * 977 + 13) % span
+        var xs = []
+        var ys = []
+        var i = 0
+        while i < TL
+            arrappend(xs, ids[st + i])
+            arrappend(ys, ids[st + i + 1])
+            i += 1
+        var logits = model.forward(xs)
+        var loss = ai.softmax_xent(logits, ys)
+        loss.backward()
+        opt.step()
+        opt.zero_grad()
+        set last_loss = loss.data[0]
+        if step % 100 == 0
+            print("step " + to_str(step) + "  loss " + to_str(last_loss) + "  " + to_str(now_ms() - t0) + "ms")
+        step += 1
+    print("训练结束：" + to_str(now_ms() - t0) + "ms  末步 loss " + to_str(last_loss))
+    // held-out 评估：训练集与留出集同一口径对比，基线是「全猜最常见字节」
+    var trm = eval_hits(ids, model, EVAL_WINDOWS, VOCAB)
+    print("训练集  top1=" + to_str(trm[0]) + "  top5=" + to_str(trm[1]) + "  样本=" + to_str(trm[2]))
+    if len(hold) > TL + 2
+        var hom = eval_hits(hold, model, EVAL_WINDOWS, VOCAB)
+        print("留出集  top1=" + to_str(hom[0]) + "  top5=" + to_str(hom[1]) + "  样本=" + to_str(hom[2]))
+        var mc = most_common(hold, VOCAB)
+        print("基线    top1=" + to_str(mc[1]) + "  （全猜字节 " + to_str(mc[0]) + "）")
+    else
+        print("留出集太短，跳过评估")
+
+    ai.save_model("imporml_mini.iwa", ps)
+    var wb = file_size("imporml_mini.iwa")
+    print("权重已存：" + to_str(wb) + " 字节")
+
+    // 续写验证：从语料里取一段真实上下文当前缀，按温度采样接 GEN_LEN 个字节
+    var at = 3000
+    var win = []
+    var pj = 0
+    while pj < TL
+        arrappend(win, ids[at + pj])
+        pj += 1
+    print("前缀：" + bytes_to_str(win))
+    var gen = ""
+    var k = 0
+    while k < GEN_LEN
+        var lg = model.forward(win)
+        var best = sample_next(lg, TEMP, VOCAB)
+        gen = gen + to_str(chr(best))
+        var m = 1
+        while m < TL
+            set win[m - 1] = win[m]
+            m += 1
+        set win[TL - 1] = best
+        k += 1
+    print("续写：" + gen)
+    return 0
+
+main()

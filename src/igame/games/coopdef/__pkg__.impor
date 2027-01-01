@@ -1,0 +1,5 @@
+// 英文包入口："coopdef" -> 协作守防线
+// 用法：import coopdef    或    use(coopdef)
+import launcher as lch
+
+lch.play_game("coopdef")

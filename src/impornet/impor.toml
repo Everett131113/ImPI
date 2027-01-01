@@ -1,0 +1,14 @@
+[project]
+name = "impornet"
+version = "1.1.1"
+description = "网络层：后端自举、统一返回形状、失败可见；含直连 HTTP、WebSocket、离线队列"
+tags = ["net", "http", "websocket", "queue"]
+entry = "ImporNet.impor"
+sandbox_default = true
+
+[module_search_paths]
+paths = ["./src", "./", "./bindings"]
+
+# 离线队列（netq）把积压落盘在 ImporDB，本库对它是真实依赖
+[dependencies]
+impordb = "0.1.1-beta"

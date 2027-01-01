@@ -1,0 +1,20 @@
+// _err_b_cimpor.impor —— CImpor 通道写失败时是否可被 try/catch 接住
+//
+// 与 _err_a_builtin.impor 同一个动作、同一个必然失败的路径，只把写换成
+// CImpor 的通道。这条决定 ImporDB 的 flush() 里那段 catch 到底是有用还是装饰。
+//
+// 跑法（在 ImporDB 目录下）：
+//   "About_Impor\Impor 5.18.0\impor\imporc.exe" run ImporDB\_err_b_cimpor.impor
+
+import cimpor
+
+var caught = false
+try
+    cimpor.write("Z:/no_such_dir_9z/x.txt", "hi")
+catch err
+    caught = true
+
+if caught
+    print("CAUGHT  通道失败被 catch 接住了")
+else
+    print("MISSED  通道失败没进 catch")

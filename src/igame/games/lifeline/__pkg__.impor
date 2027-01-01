@@ -1,0 +1,5 @@
+// 英文包入口："lifeline" -> 抢救生命线
+// 用法：import lifeline    或    use(lifeline)
+import launcher as lch
+
+lch.play_game("lifeline")

@@ -1,0 +1,33 @@
+// 一次性探针：验证 netq.open_q_auto（1.1.1 的「启动时自动 drain」开关）
+//   impor run _t_qauto.impor
+// 口径：先塞一条必然失败的请求（死端口），再 open_q_auto —— 必须
+//   tried ≥ 1、left = 剩余条数、sent = 0，且返回里带 opened/drain 两个键。
+
+import netq
+
+def main() {
+    var d = "_qtest_auto"
+    netq.open_q(d)
+    var before = netq.size()
+    netq.enqueue("GET", "http://127.0.0.1:18099/dead", "", "")
+    var mid = netq.size()
+
+    var a = netq.open_q_auto(d, 0)
+    print("opened=" + to_str(a["opened"]))
+    print("tried=" + to_str(a["drain"]["tried"]))
+    print("sent=" + to_str(a["drain"]["sent"]))
+    print("left=" + to_str(a["drain"]["left"]))
+    print("total=" + to_str(a["drain"]["total"]))
+
+    var ok = 0
+    if a["opened"] == true { set ok = ok + 1 }
+    if a["drain"]["sent"] == 0 { set ok = ok + 1 }
+    if a["drain"]["tried"] >= 1 { set ok = ok + 1 }
+    if a["drain"]["left"] == mid { set ok = ok + 1 }
+    print("断言 " + to_str(ok) + " / 4")
+    netq.clear_all()
+    if ok == 4 { return 0 }
+    exit(1)
+}
+
+main()

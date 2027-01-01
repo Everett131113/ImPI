@@ -1,0 +1,22 @@
+// ImporNet/_ws_load_server.impor —— 压测服务端（4 worker，port 9003）
+//   impor run _ws_load_server.impor
+import ws
+
+def echo(h, m) {
+    if m["op"] == 2 {
+        ws.send_bin(h, m["bytes"])
+    } else {
+
+        ws.send_text(h, "echo:" + m["text"])
+    }
+    return true
+}
+
+def main() {
+    print("监听 9003（4 worker, backlog 64, idle 2000ms）")
+    ws.serve("127.0.0.1", 9003, 4, echo, 64, 2000)
+    return 0
+}
+
+main()
+

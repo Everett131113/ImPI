@@ -1,0 +1,80 @@
+// _probe_3ch.impor — CImpor 0.3.0 纯文本三件探针（lines / cat / dirname）
+//
+// 退出码 = 硬失败数（0 为全通过）。
+// 反斜杠一律用 chr(92) 拼，不写进字符串字面量，避开转义口径差异。
+
+import cimpor
+
+var hard = 0
+var TOTAL = 12
+var BS = chr(92)
+
+
+def rep(name, ok, detail)
+    if ok
+        print("PASS  " + name + "   " + detail)
+        return 0
+    print("FAIL  " + name + "   " + detail)
+    return 1
+
+
+set hard = hard + rep("1 version = 0.3.0", cimpor.version() == "0.3.0", cimpor.version())
+
+var ch = cimpor.channels()
+set hard = hard + rep("2 channels 16 项", len(ch) == 16, str(len(ch)))
+
+var has3 = arrfind(ch, "lines") >= 0 and arrfind(ch, "cat") >= 0 and arrfind(ch, "dirname") >= 0
+set hard = hard + rep("3 三件都在 channels 里", has3, "")
+
+var base = "_probe3_t"
+try
+    cimpor.mkdir(base)
+catch e
+    print("mkdir 失败：" + str(e))
+    exit(9)
+
+cimpor.write(base + "/l.txt", "x\ny\r\nz")
+var g1 = cimpor.lines(base + "/l.txt")
+var ok4 = len(g1) == 3 and g1[0] == "x" and g1[1] == "y" and g1[2] == "z"
+set hard = hard + rep("4 lines 三行且去回车", ok4, str(len(g1)))
+
+cimpor.write(base + "/l2.txt", "a\n")
+var g2 = cimpor.lines(base + "/l2.txt")
+set hard = hard + rep("5 lines 末尾换行不补空行", len(g2) == 1, str(len(g2)))
+
+cimpor.write(base + "/l3.txt", "")
+var g3 = cimpor.lines(base + "/l3.txt")
+set hard = hard + rep("6 lines 空文件 0 项", len(g3) == 0, str(len(g3)))
+
+cimpor.write(base + "/a.txt", "AAA")
+cimpor.write(base + "/b.txt", "BBB")
+var cc = cimpor.cat(base + "/a.txt", base + "/b.txt")
+set hard = hard + rep("7 cat 拼接", cc == "AAABBB", cc)
+
+var t8 = false
+try
+    var z8 = cimpor.cat(base + "/a.txt", base + "/nope9z.txt")
+    print("      cat 未抛，返回 [" + z8 + "]")
+catch e
+    t8 = true
+set hard = hard + rep("8 cat 缺文件抛 IOError", t8, "")
+
+var p9 = "C:" + BS + "a" + BS + "b.txt"
+set hard = hard + rep("9 dirname 取目录", cimpor.dirname(p9) == "C:" + BS + "a", cimpor.dirname(p9))
+
+set hard = hard + rep("10 dirname 无分隔符给 .", cimpor.dirname("a.txt") == ".", cimpor.dirname("a.txt"))
+
+set hard = hard + rep("11 dirname 正斜杠", cimpor.dirname("/x/y/z") == "/x/y", cimpor.dirname("/x/y/z"))
+
+var t12 = false
+try
+    var z12 = cimpor.lines(base + "/nope9z.txt")
+    print("      lines 未抛，返回 " + str(len(z12)) + " 项")
+catch e
+    t12 = true
+set hard = hard + rep("12 lines 缺文件抛且可捕获", t12, "")
+
+print("")
+print("通过 " + str(TOTAL - hard) + " / " + str(TOTAL) + "    失败 " + str(hard))
+cimpor.system("cmd /c rmdir /s /q " + base)
+exit(hard)

@@ -1,0 +1,5 @@
+// 英文包入口："tianwen" -> 观星
+// 用法：import tianwen    或    use(tianwen)
+import launcher as lch
+
+lch.play_game("tianwen")

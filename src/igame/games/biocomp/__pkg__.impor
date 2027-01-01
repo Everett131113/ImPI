@@ -1,0 +1,5 @@
+// 英文包入口："biocomp" -> 生化公司
+// 用法：import biocomp    或    use(biocomp)
+import launcher as lch
+
+lch.play_game("biocomp")

@@ -1,0 +1,4 @@
+// w3_err_sort.impor — arrsort 混类型必须拒绝（解释器 sorted 也抛 TypeError）
+print("before")
+var s = arrsort([1, "a"])
+print(s)

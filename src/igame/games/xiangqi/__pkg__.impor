@@ -1,0 +1,5 @@
+// 英文包入口："xiangqi" -> 中国象棋
+// 用法：import xiangqi    或    use(xiangqi)
+import launcher as lch
+
+lch.play_game("xiangqi")

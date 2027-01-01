@@ -1,0 +1,5 @@
+// 英文包入口："wavebeat" -> 音浪
+// 用法：import wavebeat    或    use(wavebeat)
+import launcher as lch
+
+lch.play_game("wavebeat")

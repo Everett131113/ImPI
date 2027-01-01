@@ -1,0 +1,390 @@
+// ============================================================
+// ⚠ 本文件是 Impor_Master_Files\ImporDB\ImporDB.impor 的只读副本
+// ------------------------------------------------------------
+// 为什么要在 src 里放一份：C 后端的模块搜索根只有**脚本目录**，
+// 没有 --path 参数，也从不去 ~/.impor/pkg 找，所以外部库只能拷进 src。
+// 改实现请改源文件，改完跑 同步ImporDB.ps1 覆盖本文件。
+// ============================================================
+// ============================================================
+// ImporDB 0.1.1-beta —— 第五大库 · 数据层
+// ------------------------------------------------------------
+// 版本单一来源：本目录 VERSION 文件。改版本必须三处同改 ——
+//   VERSION / impor.toml 的 version / 本文件 version() 的返回值。
+// 校验（不一致即退出码 1）：powershell -File ..\tools\BigLibCheck.ps1 -Lib impordb
+// ------------------------------------------------------------
+// 定位：**不发明数据格式，只让数据可查。**
+//
+// 一个库 = 一个目录；一张表 = 一个 .idb 文件；一行 = 一行 JSON：
+//     {"k":"player.hp","v":100}
+// 之所以整行 JSON 而不是 key=value：值是原样往返的 ——
+// 数字还是数字、列表还是列表、字典还是字典，调用方不用"读出时再转型"。
+//
+// 落盘是原子的（三步，任一时刻崩溃都不会留下半截主档）：
+//     1. 全量写   <表>.idb.tmp
+//     2. 现有档抄到 <表>.idb.bak（上一好档，只写普通文件，不参与正确性）
+//     3. filemv(tmp → 主档) —— 单次改名切换
+//   注意：解释器（5.17.4）的 filemv 不允许覆盖已存在目标（WinError 183），
+//   native（5.18）允许。所以第 3 步失败时会退回「内容直写主档」，
+//   数据此时已在 tmp 里、且 .bak 已留，仍可回滚。见 flush() 注释。
+//
+// 明确不做（这是边界，不是待办）：
+//   · 不实现 SQL 方言、没有查询表达式，只有按字段等值过滤
+//   · 不做网络、不做复制同步（那是 ImporNet 的事）
+//   · 不保证多进程并发写：同一张表只允许一个写者
+//   · 不建索引：按「几千行」设计，不按「几百万行」设计
+//   · 值不能是 none（none 表示"这个键不存在"，两者不能混）
+//
+// 用法：
+//     import ImporDB as idb
+//     var h = idb.open_db("data")
+//     var t = idb.open_table(h, "players")
+//     idb.put_row(t, "p1", {"hp": 100, "name": "陈屿"})
+//     idb.flush(t)
+//
+// 注意（Windows）：本文件与 impordb.impor 是**同一个文件**，大小写不敏感，
+// 不能靠两个名字做"实现 + 门面"分离。包入口 __pkg__.impor 是本文件的副本。
+// ============================================================
+
+var _VER = "0.1.1-beta"
+
+// 落盘模式：auto = 先「写 .tmp → filemv 改名切换」；direct = 已知当前运行时
+// 的 filemv 不覆盖已存在目标，直接写主档（不再产生 .tmp）。
+// 第一次覆盖落盘时自动判定：native 5.18 停在 auto，解释器 5.17.4 落到 direct。
+var _MODE = "auto"
+
+// ---------- 版本 / 句柄 ----------
+
+def version()
+    return _VER
+
+// 打开（或创建）一个库目录；dir 为空时用当前目录
+def open_db(dir)
+    var d = dir
+    if len(d) == 0
+        d = "."
+    if fileexists(d) == false
+        filemkdir(d)
+    var db = { "dir": d, "tables": { } }
+    return db
+
+def db_dir(db)
+    return db["dir"]
+
+// ---------- 内部：路径与解析 ----------
+
+def _table_file(dir, name)
+    return dir + "/" + name + ".idb"
+
+// 解析整份表文件，返回 {rows, bad}；坏行计入 bad 并跳过，不中断
+def _parse(text)
+    var rows = { }
+    var bad = 0
+    var lines = strlines(text)
+    var i = 0
+    while i < len(lines)
+        var s = trim(lines[i])
+        if len(s) > 0
+            var ok = false
+            try
+                var got = json_decode(s)
+                if got != none
+                    var k = got["k"]
+                    if k != none
+                        rows[to_str(k)] = got["v"]
+                        ok = true
+            catch err
+                ok = false
+            if ok == false
+                bad = bad + 1
+        i = i + 1
+    return { "rows": rows, "bad": bad }
+
+// ---------- 表 ----------
+
+// 取表句柄（惰性：第一次真正读写时才读盘）
+def open_table(db, name)
+    var ts = db["tables"]
+    var hit = ts.get(name)
+    if hit != none
+        return hit
+    var t = { "db": db, "name": name, "rows": { }, "loaded": false, "dirty": false, "bad": 0, "last_bak": true }
+    ts[name] = t
+    return t
+
+def table_name(t)
+    return t["name"]
+
+def table_file(t)
+    return _table_file(t["db"]["dir"], t["name"])
+
+// 表名列表（按 db 里出现过句柄的顺序）
+def table_names(db)
+    return db["tables"].keys()
+
+def _ensure(t)
+    if t["loaded"] == false
+        load_table(t)
+    return t
+
+// 读盘；只有「读坏了」才退到上一好档 .bak
+// 空表是合法状态，绝不能因为"主档 0 行"就去 bak 把删掉的数据复活
+def load_table(t)
+    if t["loaded"] == true
+        return t
+    var f = _table_file(t["db"]["dir"], t["name"])
+    var res = { "rows": { }, "bad": 0 }
+    if fileexists(f) == true
+        try
+            res = _parse(fileread(f))
+        catch err
+            res = { "rows": { }, "bad": -1 }
+    // 判坏档：解析直接抛了（bad<0），或整份文件全是坏行（rows 空且有坏行）
+    var need_bak = false
+    if res["bad"] < 0
+        need_bak = true
+    if res["bad"] > 0
+        if len(res["rows"]) == 0
+            need_bak = true
+    if need_bak == true
+        var b = f + ".bak"
+        if fileexists(b) == true
+            var alt = none
+            try
+                alt = _parse(fileread(b))
+            catch err2
+                alt = none
+            if alt != none
+                if len(alt["rows"]) > 0
+                    res = alt
+                    t["last_bak"] = true
+    t["rows"] = res["rows"]
+    t["bad"] = res["bad"]
+    t["loaded"] = true
+    return t
+
+// ---------- 行 ----------
+
+// 写入/覆盖一行。key 转字符串；空键、含换行的键、值为 none 一律拒绝（返回 false）
+def put_row(t, key, val)
+    _ensure(t)
+    if val == none
+        return false
+    var k = to_str(key)
+    if len(k) == 0
+        return false
+    if strfind(k, "\n") >= 0
+        return false
+    t["rows"][k] = val
+    t["dirty"] = true
+    return true
+
+// 批量写：一次改多行，之后只需一次 flush（这就是本库的"事务"）
+def put_many(t, dict)
+    _ensure(t)
+    var ks = dict.keys()
+    var n = 0
+    var i = 0
+    while i < len(ks)
+        var v = dict[ks[i]]
+        if v != none
+            if put_row(t, ks[i], v) == true
+                n = n + 1
+        i = i + 1
+    return n
+
+def get_row(t, key, fb)
+    _ensure(t)
+    var v = t["rows"].get(to_str(key))
+    if v == none
+        return fb
+    return v
+
+def has_row(t, key)
+    _ensure(t)
+    var v = t["rows"].get(to_str(key))
+    return v != none
+
+// 删一行：重建字典跳过该键（不依赖 dict 的删键 API），删不存在的键返回 false
+def del_row(t, key)
+    _ensure(t)
+    var k = to_str(key)
+    var rows = t["rows"]
+    if rows.get(k) == none
+        return false
+    var keep = { }
+    var ks = rows.keys()
+    var i = 0
+    while i < len(ks)
+        if ks[i] != k
+            keep[ks[i]] = rows[ks[i]]
+        i = i + 1
+    t["rows"] = keep
+    t["dirty"] = true
+    return true
+
+def all_rows(t)
+    _ensure(t)
+    return t["rows"]
+
+// 注意：这里不能叫 keys —— 模块内一旦出现名为 keys 的函数，
+// 本文件里所有 d.keys() 都会被解析成自己的 imx_ImporDB_keys，运行期报 E1006。
+// 同理不用 count，统一 row_ 前缀。
+def row_keys(t)
+    _ensure(t)
+    return t["rows"].keys()
+
+def row_count(t)
+    _ensure(t)
+    return len(t["rows"])
+
+// 按字段等值过滤：只对「值是字典」的行生效，返回 [{k,v}]
+def find_eq(t, field, val)
+    _ensure(t)
+    var out = []
+    var rows = t["rows"]
+    var ks = rows.keys()
+    var i = 0
+    while i < len(ks)
+        var v = rows[ks[i]]
+        var fv = none
+        var ok = false
+        try
+            fv = v[field]
+            ok = true
+        catch err
+            ok = false
+        if ok == true
+            if fv == val
+                arrappend(out, { "k": ks[i], "v": v })
+        i = i + 1
+    return out
+
+// ---------- 落盘 ----------
+
+// 脏了才写；写完清脏标记。返回 true 表示「磁盘与内存一致」
+def flush(t)
+    _ensure(t)
+    if t["dirty"] == false
+        return true
+    var dir = t["db"]["dir"]
+    if fileexists(dir) == false
+        filemkdir(dir)
+    var f = _table_file(dir, t["name"])
+    var tmp = f + ".tmp"
+    var bak = f + ".bak"
+    var rows = t["rows"]
+    var ks = rows.keys()
+    var out = []
+    var i = 0
+    while i < len(ks)
+        arrappend(out, json_encode({ "k": ks[i], "v": rows[ks[i]] }))
+        i = i + 1
+    var body = strjoin(out, "\n")
+    // 1. 全量内容先落临时档（direct 模式跳过：那个运行时的 filemv 根本不让改名）
+    var staged = true
+    if _MODE == "auto"
+        try
+            filewrite(tmp, body)
+        catch errS
+            staged = false
+    if staged == false
+        return false
+    // 2. 现有档留一份上一好档
+    var bakok = true
+    if fileexists(f) == true
+        try
+            filewrite(bak, fileread(f))
+        catch err
+            bakok = false
+    // 3. 切换。native（5.18）的 filemv 覆盖已存在目标；解释器（5.17.4）的
+    //    filemv 走 Windows MoveFile，目标已存在就报 WinError 183。
+    //    第一次撞上就把 _MODE 记成 direct：这个运行时里以后直接写主档，
+    //    不再写 tmp、也不再读回一遍（数据在 body 里，.bak 仍是回滚点）。
+    var moved = false
+    if _MODE == "direct"
+        try
+            filewrite(f, body)
+            moved = true
+        catch errD
+            moved = false
+    else
+        try
+            filemv(tmp, f)
+            moved = true
+        catch err
+            moved = false
+        if moved == false
+            _MODE = "direct"
+            try
+                filewrite(f, fileread(tmp))
+                // 内建没有删除文件，把临时档清成 0 字节：不留半截数据
+                filewrite(tmp, "")
+                moved = true
+            catch err2
+                moved = false
+    if moved == false
+        return false
+    t["dirty"] = false
+    t["bad"] = 0
+    t["last_bak"] = bakok
+    return true
+
+def flush_all(db)
+    var ts = db["tables"]
+    var ks = ts.keys()
+    var i = 0
+    while i < len(ks)
+        flush(ts[ks[i]])
+        i = i + 1
+    return true
+
+// 丢内存、重读盘
+def reload(t)
+    t["loaded"] = false
+    t["dirty"] = false
+    t["rows"] = { }
+    load_table(t)
+    return t
+
+// 体检：能读、坏行数、行数、是否有备份
+def integrity(t)
+    _ensure(t)
+    var f = _table_file(t["db"]["dir"], t["name"])
+    var ok = true
+    if t["bad"] > 0
+        ok = false
+    if t["bad"] < 0
+        ok = false
+    var r = { "ok": ok, "file": f, "rows": len(t["rows"]), "bad": t["bad"], "exists": fileexists(f), "has_bak": fileexists(f + ".bak") }
+    return r
+
+// 清空一张表（内建没有删文件，所以是"清空 + 落盘"，不删 .idb）
+def drop(t)
+    _ensure(t)
+    t["rows"] = { }
+    t["dirty"] = true
+    return flush(t)
+
+// ---------- 导出 ----------
+export version
+export open_db
+export db_dir
+export open_table
+export table_name
+export table_file
+export table_names
+export load_table
+export put_row
+export put_many
+export get_row
+export has_row
+export del_row
+export all_rows
+export row_keys
+export row_count
+export find_eq
+export flush
+export flush_all
+export reload
+export integrity
+export drop

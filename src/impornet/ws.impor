@@ -1,0 +1,1112 @@
+// ImporNet/ws.impor —— WebSocket 客户端（RFC 6455，零依赖）
+//
+// 为什么自己写：主树 lib\std 与 ImporNet 里此前一条 websocket 都没有（全树 0 命中），
+// 而 ImporNet 1.1 的验收物就是它。原料其实齐了：
+//   - TCP：ws2_32.dll 的 socket/connect/send/recv（direct.impor 已验证同一条路）
+//   - SHA1：std 里只有 sha256，没有 sha1，所以这里自带一份（握手只认 SHA1）
+//   - base64：自带一份（不走 std.b64，避免模块名与导出写法各不相同踩坑）
+//
+// 支持的边界（写清楚，别让调用方猜）：
+//   - 只做 ws://，不做 wss://（没有 TLS）
+//   - host 必须是点分 IP 字面量，不做 DNS
+//   - 客户端帧一律加掩码（协议要求），服务端帧按规范不许加掩码
+//   - 文本帧按 UTF-8 字节收发，二进制帧按字节列表收发
+//   - 分片（continuation）会重组完成后再返回一条完整消息
+//   - 收到 ping 自动回 pong；收到 close 记下状态码并返回 closed
+//
+// 用法：
+//   var h = ws.connect("ws://127.0.0.1:9001/echo")
+//   if !h["ok"] { print(h["error"]) }
+//   ws.send_text(h, "你好")
+//   var m = ws.recv(h)
+//   print(m["op"], m["text"])
+//   ws.close_conn(h)
+//
+// 服务端（同一文件，同样零 C 绑定，只用 ws2_32）：
+//   var srv = ws.serve_async("127.0.0.1", 9002, 2, echo)   // 后台线程起服务
+//   def echo(h, m) { ws.send_text(h, m["text"]) ; return true }
+//   ws.serve("127.0.0.1", 9002, 2, echo)                   // 阻塞式（Ctrl+C 结束）
+
+import std.thread as thr
+
+var WS = "C:/Windows/System32/ws2_32.dll"
+var ST = { "lib": 0, "ready": false, "err": "" }
+
+var AF_INET = 2
+var SOCK_STREAM = 1
+var IPPROTO_TCP = 6
+var SOL_SOCKET = 65535
+var SO_RCVTIMEO = 4102
+var SO_SNDTIMEO = 4101
+
+// 掩码用的 32 位常数，避免每处都写字面量
+var M32 = 4294967296
+// 每条连接 / 每个 worker 的私有缓冲大小（热路径不碰 ffi_alloc，见 _send_bytes 注释）
+var ARENA = 1048576
+
+// ---------------- 底层 TCP ----------------
+
+def init() {
+    if ST["ready"] {
+        return true
+    }
+    try {
+        var lib = ffi_open(WS)
+        set ST["lib"] = lib
+        var data = ffi_alloc(512)
+        var ok = ffi_call(lib, "WSAStartup", [514, data], "int", ["int", "ptr"])
+        if ok == 0 {
+            set ST["ready"] = true
+        } else {
+            set ST["err"] = "WSAStartup=" + to_str(ok)
+        }
+    } catch e {
+        set ST["ready"] = false
+        set ST["err"] = "加载 ws2_32 失败"
+    }
+    return ST["ready"]
+}
+
+def ready() {
+    return ST["ready"]
+}
+
+def last_error() {
+    return ST["err"]
+}
+
+// 点分 IP → 网络字节序整数（与 direct.impor 同口径）
+def ip2int(ip) {
+    var acc = [0, 0, 0, 0]
+    var idx = 0
+    var cur = 0
+    var i = 0
+    while i < len(ip) {
+        var ch = ip[i]
+        if ch == "." {
+            acc[idx] = cur
+            idx = idx + 1
+            cur = 0
+        } else {
+            if idx < 4 {
+                cur = cur * 10 + (ord(ch) - 48)
+            }
+        }
+        i = i + 1
+    }
+    if idx < 4 {
+        acc[idx] = cur
+    }
+    var b0 = acc[0] % 256
+    var b1 = acc[1] % 256
+    var b2 = acc[2] % 256
+    var b3 = acc[3] % 256
+    return b0 + b1 * 256 + b2 * 65536 + b3 * 16777216
+}
+
+def port_be(port) {
+    var lo = port % 256
+    var hi = floor((port - lo) / 256)
+    return lo * 256 + hi
+}
+
+def _addr(ip, port) {
+    var b = ffi_alloc(16)
+    ffi_write_i64(b, AF_INET + port_be(port) * 65536, 0)
+    ffi_write_i64(b, ip2int(ip), 4)
+    return b
+}
+
+// 拆 ws://host[:port]/path
+def parse_url(url) {
+    var rest = to_str(url)
+    if len(rest) >= 5 and strcut(rest, 0, 5) == "ws://" {
+        rest = strcut(rest, 5, len(rest))
+    } else {
+        if len(rest) >= 6 and strcut(rest, 0, 6) == "wss://" {
+            return { "host": "", "port": 0, "path": "", "tls": true }
+        }
+        if len(rest) >= 7 and strcut(rest, 0, 7) == "http://" {
+            rest = strcut(rest, 7, len(rest))
+        }
+    }
+    var slash = strfind(rest, "/")
+    var auth = rest
+    var path = "/"
+    if slash >= 0 {
+        auth = strcut(rest, 0, slash)
+        path = strcut(rest, slash, len(rest))
+    }
+    var host = auth
+    var port = 80
+    var colon = strfind(auth, ":")
+    if colon >= 0 {
+        host = strcut(auth, 0, colon)
+        port = int(to_str(strcut(auth, colon + 1, len(auth))))
+    }
+    return { "host": host, "port": port, "path": path, "tls": false }
+}
+
+def _tcp_connect(ip, port, timeout_ms) {
+    init()
+    if !ST["ready"] {
+        return 0
+    }
+    var s = ffi_call(ST["lib"], "socket", [AF_INET, SOCK_STREAM, IPPROTO_TCP], "int", ["int", "int", "int"])
+    if s < 0 {
+        set ST["err"] = "socket 失败"
+        return 0
+    }
+    var tv = ffi_alloc(8)
+    ffi_write_i64(tv, timeout_ms, 0)
+    ffi_call(ST["lib"], "setsockopt", [s, SOL_SOCKET, SO_RCVTIMEO, tv, 4], "int", ["int", "int", "int", "ptr", "int"])
+    var tv2 = ffi_alloc(8)
+    ffi_write_i64(tv2, timeout_ms, 0)
+    ffi_call(ST["lib"], "setsockopt", [s, SOL_SOCKET, SO_SNDTIMEO, tv2, 4], "int", ["int", "int", "int", "ptr", "int"])
+    var a = _addr(ip, port)
+    var r = ffi_call(ST["lib"], "connect", [s, a, 16], "int", ["int", "ptr", "int"])
+    if r != 0 {
+        set ST["err"] = "connect 失败(" + to_str(r) + ")：目标没在监听？"
+        ffi_call(ST["lib"], "closesocket", [s], "int", ["int"])
+        return 0
+    }
+    return s
+}
+
+// 字节列表 → ffi 缓冲区 → 发送。arena 非 0 时复用调用方的缓冲，不再 alloc/free。
+//
+// 为什么要 arena：ffi_alloc/ffi_free 的分配表**不是线程安全的**（实测 4 线程各
+// 2 万次 alloc/free 直接让进程消失，报的还是含糊的 E1099），而 ffi_call 本身是
+// 安全的。所以多 worker 时每个 worker 预先要一块私有 arena，热路径一律不碰分配器。
+//
+// 另：不能把 8 个字节拼成一个 i64 再写——8 字节全满时最高位置 1，正好越过 int64
+// 上限报 E1012（OverflowError）。所以按「逐字节写、每次写 8 字节」的办法：
+// 第 k 次写会把 k+1..k+7 清零，但随后那几次写会覆盖回来，顺序是升序就对。
+def _send_bytes(sock, bytes, arena = 0) {
+    var n = len(bytes)
+    if n == 0 {
+        return 0
+    }
+    var own = false
+    var buf = arena
+    if buf == 0 {
+        set buf = ffi_alloc(n + 8)
+        set own = true
+    }
+    var k = 0
+    while k < n {
+        ffi_write_i64(buf, bytes[k] % 256, k)
+        set k = k + 1
+    }
+    var sent = ffi_call(ST["lib"], "send", [sock, buf, n, 0], "int", ["int", "ptr", "int", "int"])
+    if own {
+        ffi_free(buf)
+    }
+    return sent
+}
+
+// 收最多 n 字节，返回字节列表（不等连接关闭，够 n 或超时就返回）
+// 读同理：每字节取 ffi_read_i64 的低 8 位（小端，低字节就是该位置的字节）。
+def _recv_bytes(sock, n, timeout_ms, arena = 0, tvbuf = 0) {
+    if n <= 0 {
+        return []
+    }
+    var own_tv = false
+    var tv = tvbuf
+    if tv == 0 {
+        set tv = ffi_alloc(8)
+        set own_tv = true
+    }
+    ffi_write_i64(tv, timeout_ms, 0)
+    ffi_call(ST["lib"], "setsockopt", [sock, SOL_SOCKET, SO_RCVTIMEO, tv, 4], "int", ["int", "int", "int", "ptr", "int"])
+    if own_tv {
+        ffi_free(tv)
+    }
+    var own = false
+    var buf = arena
+    if buf == 0 {
+        set buf = ffi_alloc(n + 8)
+        set own = true
+    }
+    var got = ffi_call(ST["lib"], "recv", [sock, buf, n, 0], "int", ["int", "ptr", "int", "int"])
+    // recv 失败返回 SOCKET_ERROR(-1)，但 ffi_call 声明成 int 时本机拿回来的是
+    // 4294967295（无符号读），所以不能只判 <= 0，还得挡住"大于请求量"的值。
+    if got <= 0 or got > n {
+        if own {
+            ffi_free(buf)
+        }
+        return []
+    }
+    var out = []
+    var off = 0
+    while off < got {
+        // ffi_read_i64 每次吃 8 字节，要求 off+8 <= 缓冲区大小（实测口径，
+        // 与"写了几个字节"无关）。正常路径永远不会越界。
+        if off + 8 > n + 8 {
+            print("[ws] 内部错误：recv 返回 got=" + to_str(got) + " 超过请求的 n=" + to_str(n))
+            break
+        }
+        var v = ffi_read_i64(buf, off)
+        set out = arrappend(out, v % 256)
+        set off = off + 1
+    }
+    if own {
+        ffi_free(buf)
+    }
+    return out
+}
+
+// ---------------- 握手用的两个算法 ----------------
+
+var B64A = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+            "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z",
+            "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "+", "/"]
+
+def base64(bytes) {
+    var out = ""
+    var i = 0
+    var n = len(bytes)
+    while i < n {
+        var b0 = bytes[i]
+        var b1 = 0
+        var b2 = 0
+        var have = 1
+        if i + 1 < n {
+            set b1 = bytes[i + 1]
+            set have = 2
+        }
+        if i + 2 < n {
+            set b2 = bytes[i + 2]
+            set have = 3
+        }
+        var triple = b0 * 65536 + b1 * 256 + b2
+        var c0 = floor(triple / 262144) % 64
+        var c1 = floor(triple / 4096) % 64
+        var c2 = floor(triple / 64) % 64
+        var c3 = triple % 64
+        set out = out + B64A[c0] + B64A[c1]
+        if have >= 2 {
+            set out = out + B64A[c2]
+        } else {
+            set out = out + "="
+        }
+        if have >= 3 {
+            set out = out + B64A[c3]
+        } else {
+            set out = out + "="
+        }
+        set i = i + 3
+    }
+    return out
+}
+
+// 32 位左旋（SHA1 里全是左旋，用 32 位掩码算，不依赖整数位宽）
+def _rotl(x, n) {
+    var v = x % M32
+    if v < 0 {
+        set v = v + M32
+    }
+    var hi = floor(v / pow2(32 - n))
+    var lo = v % pow2(32 - n)
+    return (lo * pow2(n) + hi) % M32
+}
+
+// 2 的幂查表。_rotl 每步要两次 pow2，原来的实现是 while 循环连乘（一次 30 轮乘法），
+// 一条 60 字节 key 的 SHA1 光这一项就要烧掉约 200 ms（实测 accept_key 单次 242 ms）。
+// 表是只读的，多线程读安全。
+var POW2T = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576, 2097152, 4194304, 8388608, 16777216, 33554432, 67108864, 134217728, 268435456, 536870912, 1073741824, 2147483648, 4294967296, 8589934592, 17179869184, 34359738368, 68719476736, 137438953472, 274877906944, 549755813888, 1099511627776, 2199023255552, 4398046511104, 8796093022208, 17592186044416, 35184372088832, 70368744177664, 140737488355328, 281474976710656, 562949953421312, 1125899906842624, 2251799813685248, 4503599627370496, 9007199254740992, 18014398509481984, 36028797018963968, 72057594037927936]
+
+def pow2(n) {
+    if n < 0 {
+        return 1
+    }
+    if n < len(POW2T) {
+        return POW2T[n]
+    }
+    return POW2T[len(POW2T) - 1]
+}
+
+def sha1(bytes) {
+    var msg = []
+    var i = 0
+    while i < len(bytes) {
+        set msg = arrappend(msg, bytes[i] % 256)
+        set i = i + 1
+    }
+    var bitlen = len(msg) * 8
+    set msg = arrappend(msg, 128)
+    while len(msg) % 64 != 56 {
+        set msg = arrappend(msg, 0)
+    }
+    // 64 位大端长度：高 32 位几乎恒为 0，仍按规范写满 8 字节
+    set msg = arrappend(msg, floor(bitlen / pow2(56)) % 256)
+    set msg = arrappend(msg, floor(bitlen / pow2(48)) % 256)
+    set msg = arrappend(msg, floor(bitlen / pow2(40)) % 256)
+    set msg = arrappend(msg, floor(bitlen / pow2(32)) % 256)
+    set msg = arrappend(msg, floor(bitlen / pow2(24)) % 256)
+    set msg = arrappend(msg, floor(bitlen / pow2(16)) % 256)
+    set msg = arrappend(msg, floor(bitlen / pow2(8)) % 256)
+    set msg = arrappend(msg, bitlen % 256)
+
+    var h0 = 1732584193
+    var h1 = 4023233417
+    var h2 = 2562383102
+    var h3 = 271733878
+    var h4 = 3285377520
+
+    var chunk = 0
+    while chunk * 64 < len(msg) {
+        var w = []
+        var t = 0
+        while t < 80 {
+            set w = arrappend(w, 0)
+            set t = t + 1
+        }
+        set t = 0
+        while t < 16 {
+            var base = chunk * 64 + t * 4
+            set w[t] = msg[base] * 16777216 + msg[base + 1] * 65536 + msg[base + 2] * 256 + msg[base + 3]
+            set t = t + 1
+        }
+        set t = 16
+        while t < 80 {
+            var x = w[t - 3] ^ w[t - 8] ^ w[t - 14] ^ w[t - 16]
+            set w[t] = _rotl(x, 1)
+            set t = t + 1
+        }
+        var a = h0
+        var b = h1
+        var c = h2
+        var d = h3
+        var e = h4
+        set t = 0
+        while t < 80 {
+            var f = 0
+            var k = 0
+            if t < 20 {
+                set f = (b & c) | ((M32 - 1 - b) & d)
+                set f = f % M32
+                set k = 1518500249
+            } else {
+                if t < 40 {
+                    set f = (b ^ c ^ d) % M32
+                    set k = 1859775393
+                } else {
+                    if t < 60 {
+                        set f = ((b & c) | (b & d) | (c & d)) % M32
+                        set k = 2400959708
+                    } else {
+                        set f = (b ^ c ^ d) % M32
+                        set k = 3395469782
+                    }
+                }
+            }
+            var temp = (_rotl(a, 5) + f + e + k + w[t]) % M32
+            set e = d
+            set d = c
+            set c = _rotl(b, 30)
+            set b = a
+            set a = temp
+            set t = t + 1
+        }
+        set h0 = (h0 + a) % M32
+        set h1 = (h1 + b) % M32
+        set h2 = (h2 + c) % M32
+        set h3 = (h3 + d) % M32
+        set h4 = (h4 + e) % M32
+        set chunk = chunk + 1
+    }
+
+    var out = []
+    var hs = [h0, h1, h2, h3, h4]
+    var q = 0
+    while q < 5 {
+        var v = hs[q]
+        set out = arrappend(out, floor(v / 16777216) % 256)
+        set out = arrappend(out, floor(v / 65536) % 256)
+        set out = arrappend(out, floor(v / 256) % 256)
+        set out = arrappend(out, v % 256)
+        set q = q + 1
+    }
+    return out
+}
+
+def hex(bytes) {
+    var digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]
+    var out = ""
+    var i = 0
+    while i < len(bytes) {
+        var v = bytes[i] % 256
+        set out = out + digits[floor(v / 16)] + digits[v % 16]
+        set i = i + 1
+    }
+    return out
+}
+
+def utf8_bytes(s) {
+    var out = []
+    var i = 0
+    while i < len(s) {
+        var c = ord(s[i : i + 1])
+        if c < 128 {
+            set out = arrappend(out, c)
+        } else {
+            if c < 2048 {
+                set out = arrappend(out, 192 + floor(c / 64))
+                set out = arrappend(out, 128 + c % 64)
+            } else {
+                if c < 65536 {
+                    set out = arrappend(out, 224 + floor(c / 4096))
+                    set out = arrappend(out, 128 + floor(c / 64) % 64)
+                    set out = arrappend(out, 128 + c % 64)
+                } else {
+                    set out = arrappend(out, 240 + floor(c / 262144))
+                    set out = arrappend(out, 128 + floor(c / 4096) % 64)
+                    set out = arrappend(out, 128 + floor(c / 64) % 64)
+                    set out = arrappend(out, 128 + c % 64)
+                }
+            }
+        }
+        set i = i + 1
+    }
+    return out
+}
+
+// 字节列表 → 字符串（按 UTF-8 解码；非法字节替换成 U+FFFD，不抛错）
+def utf8_text(bytes) {
+    var out = ""
+    var i = 0
+    var n = len(bytes)
+    while i < n {
+        var b0 = bytes[i] % 256
+        if b0 < 128 {
+            set out = out + chr(b0)
+            set i = i + 1
+        } else {
+            if b0 >= 240 and i + 3 < n {
+                set out = out + chr((b0 % 8) * 262144 + (bytes[i + 1] % 64) * 4096 + (bytes[i + 2] % 64) * 64 + bytes[i + 3] % 64)
+                set i = i + 4
+            } else {
+                if b0 >= 224 and i + 2 < n {
+                    set out = out + chr((b0 % 16) * 4096 + (bytes[i + 1] % 64) * 64 + bytes[i + 2] % 64)
+                    set i = i + 3
+                } else {
+                    if b0 >= 192 and i + 1 < n {
+                        set out = out + chr((b0 % 32) * 64 + bytes[i + 1] % 64)
+                        set i = i + 2
+                    } else {
+                        set out = out + chr(65533)
+                        set i = i + 1
+                    }
+                }
+            }
+        }
+    }
+    return out
+}
+
+// ---------------- 握手 ----------------
+
+var GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+// 16 字节随机 key：用 randstr 的字符码取模，够随机即可（服务端只回哈希）
+def _key_bytes() {
+    var seed = randstr(16)
+    var out = []
+    var i = 0
+    while i < len(seed) {
+        set out = arrappend(out, ord(seed[i : i + 1]) % 256)
+        set i = i + 1
+    }
+    while len(out) < 16 {
+        set out = arrappend(out, len(out) * 17 % 256)
+    }
+    return out
+}
+
+export def connect(url) {
+    return connect_with(url, "", 5000)
+}
+
+export def connect_with(url, extra_headers, timeout_ms) {
+    var u = parse_url(url)
+    if u["tls"] {
+        return { "ok": false, "sock": 0, "error": "wss:// 还没做（没有 TLS）：请用 ws://", "path": u["path"], "rbuf": [], "rpos": 0, "arena": 0, "own_arena": false, "tv": 0 }
+    }
+    var sock = _tcp_connect(u["host"], u["port"], timeout_ms)
+    if sock == 0 {
+        return { "ok": false, "sock": 0, "error": ST["err"], "path": u["path"], "rbuf": [], "rpos": 0, "arena": 0, "own_arena": false, "tv": 0 }
+    }
+    var key = base64(_key_bytes())
+    var req = "GET " + u["path"] + " HTTP/1.1\r\n"
+    req += "Host: " + u["host"] + ":" + to_str(u["port"]) + "\r\n"
+    req += "Upgrade: websocket\r\n"
+    req += "Connection: Upgrade\r\n"
+    req += "Sec-WebSocket-Key: " + key + "\r\n"
+    req += "Sec-WebSocket-Version: 13\r\n"
+    req += "User-Agent: ImporNet/1.1 (ws)\r\n"
+    if len(to_str(extra_headers)) > 0 {
+        req += to_str(extra_headers) + "\r\n"
+    }
+    req += "\r\n"
+    _send_bytes(sock, utf8_bytes(req))
+
+    // 整块收响应头（每次最多 4096 字节）。别逐字节：逐字节就是每字节一次 FFI 调用，
+    // 实测单条连接要多花 700 ms（129 字节的头 = 129 次 recv）。多读出来的字节属于
+    // 后续数据帧，必须留给 h["rbuf"]，不能丢。
+    var raw = []
+    var head_text = ""
+    var rest = []
+    var done = false
+    while !done {
+        var chunk = _recv_bytes(sock, 4096, timeout_ms)
+        if len(chunk) == 0 {
+            ffi_call(ST["lib"], "closesocket", [sock], "int", ["int"])
+            return { "ok": false, "sock": 0, "error": "握手期间连接被关闭", "path": u["path"], "rbuf": [], "rpos": 0, "arena": 0, "own_arena": false, "tv": 0 }
+        }
+        var j = 0
+        while j < len(chunk) {
+            set raw = arrappend(raw, chunk[j])
+            set j = j + 1
+        }
+        var txt = utf8_text(raw)
+        var idx = strfind(txt, "\r\n\r\n")
+        if idx >= 0 {
+            var cut = idx + 4
+            set head_text = strcut(txt, 0, cut)
+            var q = cut
+            while q < len(raw) {
+                set rest = arrappend(rest, raw[q])
+                set q = q + 1
+            }
+            set done = true
+        } else {
+            if len(raw) > 16384 {
+                ffi_call(ST["lib"], "closesocket", [sock], "int", ["int"])
+                return { "ok": false, "sock": 0, "error": "响应头过长（>16KB）", "path": u["path"], "rbuf": [], "rpos": 0, "arena": 0, "own_arena": false, "tv": 0 }
+            }
+        }
+    }
+    var accept = base64(sha1(utf8_bytes(key + GUID)))
+    var ok = strfind(head_text, " 101 ") >= 0 and strfind(head_text, accept) >= 0
+    var err = ""
+    if !ok {
+        if strfind(head_text, " 101 ") < 0 {
+            set err = "服务端没同意升级：" + strcut(head_text, 0, 60)
+        } else {
+            set err = "Sec-WebSocket-Accept 校验失败（服务端算错了，或者中途有代理改了头）"
+        }
+        ffi_call(ST["lib"], "closesocket", [sock], "int", ["int"])
+        return { "ok": false, "sock": 0, "error": err, "path": u["path"], "rbuf": [], "rpos": 0, "arena": 0, "own_arena": false, "tv": 0 }
+    }
+    var h = { "ok": true, "sock": sock, "error": "", "path": u["path"], "accept": accept, "key": key, "rbuf": rest, "rpos": 0, "arena": 0, "own_arena": false, "tv": 0 }
+    // 客户端单线程，自己一块 arena 就够；close_conn 负责释放
+    set h["arena"] = ffi_alloc(ARENA + 16)
+    set h["own_arena"] = true
+    set h["tv"] = ffi_alloc(8)
+    return h
+}
+
+// ---------------- 帧 ----------------
+
+def _frame(opcode, bytes, fin) {
+    var n = len(bytes)
+    var out = []
+    var b0 = opcode % 16
+    if fin {
+        set b0 = b0 + 128
+    }
+    set out = arrappend(out, b0)
+    // 客户端必须加掩码：最高位 1
+    if n < 126 {
+        set out = arrappend(out, 128 + n)
+    } else {
+        if n < 65536 {
+            set out = arrappend(out, 128 + 126)
+            set out = arrappend(out, floor(n / 256) % 256)
+            set out = arrappend(out, n % 256)
+        } else {
+            set out = arrappend(out, 128 + 127)
+            var shifts = [pow2(56), pow2(48), pow2(40), pow2(32), pow2(24), pow2(16), pow2(8), 1]
+            var q = 0
+            while q < 8 {
+                set out = arrappend(out, floor(n / shifts[q]) % 256)
+                set q = q + 1
+            }
+        }
+    }
+    var mask = _key_bytes()
+    var q2 = 0
+    while q2 < 4 {
+        set out = arrappend(out, mask[q2])
+        set q2 = q2 + 1
+    }
+    var i = 0
+    while i < n {
+        set out = arrappend(out, (bytes[i] % 256) ^ mask[i % 4])
+        set i = i + 1
+    }
+    return out
+}
+
+export def send_text(h, text) {
+    return _send_bytes(h["sock"], _frame(1, utf8_bytes(text), true), h["arena"])
+}
+
+export def send_bin(h, bytes) {
+    return _send_bytes(h["sock"], _frame(2, bytes, true), h["arena"])
+}
+
+export def send_ping(h, bytes) {
+    if len(bytes) == 0 {
+        return _send_bytes(h["sock"], _frame(9, [0], true), h["arena"])
+    }
+    return _send_bytes(h["sock"], _frame(9, bytes, true), h["arena"])
+}
+
+export def send_close(h, code) {
+    var payload = [floor(code / 256) % 256, code % 256]
+    var n = _send_bytes(h["sock"], _frame(8, payload, true), h["arena"])
+    return n
+}
+
+// 从连接缓冲里取 n 字节（不够就去 recv 补），返回取到的那 n 字节（可能不足 n）
+// 用「游标 rpos」而不是 arrremove 每次删头：arrremove(arr, val) 是按值删，
+// 不是按下标删（删 0 会把列表里第一个 0 删掉，字节 0 随便就出现）。
+def _need(h, n, timeout_ms) {
+    var got = []
+    while len(got) < n {
+        if h["rpos"] >= len(h["rbuf"]) {
+            var chunk = _recv_bytes(h["sock"], 8192, timeout_ms, h["arena"], h["tv"])
+            if len(chunk) == 0 {
+                return got
+            }
+            set h["rbuf"] = chunk
+            set h["rpos"] = 0
+        }
+        while len(got) < n and h["rpos"] < len(h["rbuf"]) {
+            var cur = h["rpos"]
+            set got = arrappend(got, h["rbuf"][cur])
+            set h["rpos"] = cur + 1
+        }
+    }
+    return got
+}
+
+// 收一条完整消息（自动处理分片、ping/pong、close）
+// 返回 { "op": 1|2|8|0, "text": str, "bytes": [..], "code": int, "closed": bool, "error": str }
+export def recv(h) {
+    return recv_timeout(h, 5000)
+}
+
+export def recv_timeout(h, timeout_ms) {
+    var fin = false
+    var op_first = 0
+    var acc = []
+    while true {
+        var b0 = _need(h, 1, timeout_ms)
+        if len(b0) == 0 {
+            return { "op": 0, "text": "", "bytes": [], "code": 0, "closed": true, "error": "连接已断开或超时" }
+        }
+        var byte0 = b0[0]
+        set fin = floor(byte0 / 128) % 2 == 1
+        var op_cur = byte0 % 16
+        var b1 = _need(h, 1, timeout_ms)
+        if len(b1) == 0 {
+            return { "op": 0, "text": "", "bytes": [], "code": 0, "closed": true, "error": "帧头读了一半就断了" }
+        }
+        var byte1 = b1[0]
+        var masked = floor(byte1 / 128) % 2 == 1
+        var plen = byte1 % 128
+        if plen == 126 {
+            var ext = _need(h, 2, timeout_ms)
+            if len(ext) < 2 {
+                return { "op": 0, "text": "", "bytes": [], "code": 0, "closed": true, "error": "长度字段不全" }
+            }
+            set plen = ext[0] * 256 + ext[1]
+        } else {
+            if plen == 127 {
+                var ext8 = _need(h, 8, timeout_ms)
+                if len(ext8) < 8 {
+                    return { "op": 0, "text": "", "bytes": [], "code": 0, "closed": true, "error": "长度字段不全" }
+                }
+                set plen = 0
+                var q = 0
+                while q < 8 {
+                    set plen = plen * 256 + ext8[q]
+                    set q = q + 1
+                }
+            }
+        }
+        var mask = []
+        if masked {
+            set mask = _need(h, 4, timeout_ms)
+            if len(mask) < 4 {
+                return { "op": 0, "text": "", "bytes": [], "code": 0, "closed": true, "error": "掩码字段不全" }
+            }
+        }
+        var payload = []
+        if plen > 0 {
+            set payload = _need(h, plen, timeout_ms)
+            if len(payload) < plen {
+                return { "op": 0, "text": "", "bytes": [], "code": 0, "closed": true, "error": "帧不完整就断了" }
+            }
+            if masked {
+                var i = 0
+                while i < len(payload) {
+                    set payload[i] = payload[i] ^ mask[i % 4]
+                    set i = i + 1
+                }
+            }
+        }
+        if op_cur == 8 {
+            var code = 0
+            if len(payload) >= 2 {
+                set code = payload[0] * 256 + payload[1]
+            }
+            return { "op": 8, "text": "", "bytes": payload, "code": code, "closed": true, "error": "" }
+        }
+        if op_cur == 9 {
+            // ping → pong，原样回载荷（协议要求）
+            _send_bytes(h["sock"], _frame(10, payload, true), h["arena"])
+            continue
+        }
+        if op_cur == 10 {
+            continue
+        }
+        if op_cur != 0 {
+            set op_first = op_cur
+        }
+        var i2 = 0
+        while i2 < len(payload) {
+            set acc = arrappend(acc, payload[i2])
+            set i2 = i2 + 1
+        }
+        if fin {
+            if op_first == 1 {
+                return { "op": 1, "text": utf8_text(acc), "bytes": acc, "code": 0, "closed": false, "error": "" }
+            }
+            // 二进制帧不做 UTF-8 解码：随便一个 0xFF 就是非法序列，硬解会抛 E1005
+            return { "op": 2, "text": "", "bytes": acc, "code": 0, "closed": false, "error": "" }
+        }
+    }
+}
+
+export def close_conn(h) {
+    if h["sock"] != 0 {
+        ffi_call(ST["lib"], "closesocket", [h["sock"]], "int", ["int"])
+        set h["sock"] = 0
+    }
+    # 只释放自己分配的 arena；服务端的 arena 归 worker 所有，不能在这里 free
+    if h["arena"] != 0 and h["own_arena"] == true {
+        ffi_free(h["arena"])
+        set h["arena"] = 0
+        if h["tv"] != 0 {
+            ffi_free(h["tv"])
+            set h["tv"] = 0
+        }
+    }
+    return true
+}
+
+// ================= 服务端 =================
+//
+// 同样只用 ws2_32，不碰 bindings 里的 C DLL：原因和客户端一样，C 绑定只搬字节，
+// 协议语义该在语言层。std.httpd 走的是另一条路（socket.impor → C 绑定），它的
+// recv 返回字符串，二进制帧会被吃掉，所以 WS 没能直接挂在 httpd 上，而是自成一套。
+
+var SO_REUSEADDR = 4
+var __srv_stop = false
+var __srv_served = 0
+var __srv_active = 0
+var __srv_idle = 5000
+
+// 注意：这里不是"同时在服务的连接上限"。worker 数本身就是并发上限，
+// 而忙着的 worker 根本不在 accept 上，拿不到排队里的连接，所以"超上限就拒绝"
+// 在用户态做不到——曾经写过这种分支，实际永不到达，已删。
+// 真正的三道闸在内核/参数层：
+//   workers  = 同时处理的连接数（1..8）
+//   backlog  = 等待被 accept 的队列长度（listen 第二参，超了由内核拒绝连接）
+//   idle     = 单条连接闲置多久被踢（防慢连接长期占住 worker）
+export def set_idle_timeout(ms) {
+    var v = int(ms)
+    if v < 100 {
+        set v = 100
+    }
+    set __srv_idle = v
+    return __srv_idle
+}
+
+export def active_count() {
+    return __srv_active
+}
+
+def _slice(b, st, ed) {
+    var out = []
+    var i = st
+    while i < ed {
+        if i < len(b) {
+            set out = arrappend(out, b[i])
+        }
+        set i = i + 1
+    }
+    return out
+}
+
+// 找 "\r\n\r\n" 的起点，找不到 -1。逐字节比对，不用字符串搜索：
+// 这是原始字节，走 UTF-8 解码会把 0x80 以上的字节吃掉。
+def _find_head_end(b) {
+    var i = 0
+    while i + 3 < len(b) {
+        if b[i] == 13 {
+            if b[i + 1] == 10 {
+                if b[i + 2] == 13 {
+                    if b[i + 3] == 10 {
+                        return i
+                    }
+                }
+            }
+        }
+        set i = i + 1
+    }
+    return -1
+}
+
+// 读 HTTP 请求头（到空行止），返回 { "ok", "text", "rest" }，rest 是头之后多读到的字节
+def _read_head(fd, timeout_ms, arena, tvbuf) {
+    var buf = []
+    while true {
+        var at = _find_head_end(buf)
+        if at >= 0 {
+            return { "ok": true, "text": utf8_text(_slice(buf, 0, at)), "rest": _slice(buf, at + 4, len(buf)) }
+        }
+        if len(buf) > 16384 {
+            return { "ok": false, "text": "", "rest": [] }
+        }
+        var chunk = _recv_bytes(fd, 4096, timeout_ms, arena, tvbuf)
+        if len(chunk) == 0 {
+            return { "ok": false, "text": "", "rest": [] }
+        }
+        var k = 0
+        while k < len(chunk) {
+            set buf = arrappend(buf, chunk[k])
+            set k = k + 1
+        }
+    }
+}
+
+// 从头文本里取某个头（大小写不敏感），没有返回 ""
+def _head_get(text, name) {
+    var lines = strlines(text)
+    var key = lower(name) + ":"
+    var i = 1
+    while i < len(lines) {
+        var ln = lines[i]
+        if strfind(lower(ln), key) == 0 {
+            return trim(strcut(ln, len(name) + 1, len(ln)))
+        }
+        set i = i + 1
+    }
+    return ""
+}
+
+// 请求行里的路径（GET /chat?x=1 HTTP/1.1 → /chat?x=1）
+def _req_path(text) {
+    var lines = strlines(text)
+    if len(lines) == 0 {
+        return "/"
+    }
+    var parts = strsplit(lines[0], " ")
+    if len(parts) < 2 {
+        return "/"
+    }
+    return parts[1]
+}
+
+// Sec-WebSocket-Accept = base64(SHA1(key + GUID))
+export def accept_key(key) {
+    return base64(sha1(utf8_bytes(key + GUID)))
+}
+
+// 建监听套接字。backlog = 等待被 accept 的队列长度（超了内核直接拒绝新连接）。
+// 500ms 的 accept 超时让 worker 能周期性看 __srv_stop
+export def listen(host, port, backlog = 64) {
+    init()
+    if !ST["ready"] {
+        return 0
+    }
+    var srv = ffi_call(ST["lib"], "socket", [AF_INET, SOCK_STREAM, IPPROTO_TCP], "int", ["int", "int", "int"])
+    if srv < 0 {
+        set ST["err"] = "socket 失败"
+        return 0
+    }
+    var one = ffi_alloc(8)
+    ffi_write_i64(one, 1, 0)
+    ffi_call(ST["lib"], "setsockopt", [srv, SOL_SOCKET, SO_REUSEADDR, one, 4], "int", ["int", "int", "int", "ptr", "int"])
+    ffi_free(one)
+    var a = _addr(host, port)
+    var br = ffi_call(ST["lib"], "bind", [srv, a, 16], "int", ["int", "ptr", "int"])
+    ffi_free(a)
+    if br != 0 {
+        set ST["err"] = "bind 失败(" + to_str(br) + ")：端口被占用？"
+        ffi_call(ST["lib"], "closesocket", [srv], "int", ["int"])
+        return 0
+    }
+    var lr = ffi_call(ST["lib"], "listen", [srv, backlog], "int", ["int", "int"])
+    if lr != 0 {
+        set ST["err"] = "listen 失败(" + to_str(lr) + ")"
+        ffi_call(ST["lib"], "closesocket", [srv], "int", ["int"])
+        return 0
+    }
+    var tv = ffi_alloc(8)
+    ffi_write_i64(tv, 500, 0)
+    ffi_call(ST["lib"], "setsockopt", [srv, SOL_SOCKET, SO_RCVTIMEO, tv, 4], "int", ["int", "int", "int", "ptr", "int"])
+    ffi_free(tv)
+    return srv
+}
+
+// 接一个连接，超时/无连接返回 <= 0
+export def accept(srv, peerbuf = 0, lenbuf = 0) {
+    var own = false
+    var peer = peerbuf
+    var lp = lenbuf
+    if peer == 0 {
+        set peer = ffi_alloc(24)
+        set lp = ffi_alloc(8)
+        set own = true
+    }
+    ffi_write_i64(lp, 16, 0)
+    var c = ffi_call(ST["lib"], "accept", [srv, peer, lp], "int", ["int", "ptr", "ptr"])
+    if own {
+        ffi_free(peer)
+        ffi_free(lp)
+    }
+    return c
+}
+
+export def served_count() {
+    return __srv_served
+}
+
+export def stop_server() {
+    set __srv_stop = true
+    return true
+}
+
+// 在已经 accept 出来的套接字上完成握手，然后一条条消息交给 handler(h, msg)。
+// handler 返回 false 就结束这条连接；返回别的（含无返回）继续收下一条。
+export def serve_conn(fd, handler, timeout_ms, arena = 0, tvbuf = 0) {
+    var head = _read_head(fd, timeout_ms, arena, tvbuf)
+    if !head["ok"] {
+        ffi_call(ST["lib"], "closesocket", [fd], "int", ["int"])
+        return false
+    }
+    var key = _head_get(head["text"], "Sec-WebSocket-Key")
+    if len(key) == 0 {
+        _send_bytes(fd, utf8_bytes("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), arena)
+        ffi_call(ST["lib"], "closesocket", [fd], "int", ["int"])
+        return false
+    }
+    // accept_key 内部是纯 Impor 的 SHA1，一次约 96 ms（见已知问题 9）。
+    // 每连接只算一次、响应头和 h["accept"] 共用，别算两遍。
+    var acc_key = accept_key(key)
+    var resp = "HTTP/1.1 101 Switching Protocols\r\n"
+    set resp = resp + "Upgrade: websocket\r\n"
+    set resp = resp + "Connection: Upgrade\r\n"
+    set resp = resp + "Sec-WebSocket-Accept: " + acc_key + "\r\n\r\n"
+    _send_bytes(fd, utf8_bytes(resp), arena)
+    var h = { "sock": fd, "rbuf": head["rest"], "rpos": 0, "arena": arena, "own_arena": false, "tv": tvbuf, "path": _req_path(head["text"]), "key": key, "accept": acc_key }
+    var open = true
+    while open {
+        var m = recv_timeout(h, timeout_ms)
+        if m["closed"] {
+            set open = false
+        } else {
+            if m["op"] == 0 {
+                set open = false
+            } else {
+                if m["op"] == 8 {
+                    send_close(h, m["code"])
+                    set open = false
+                } else {
+                    var keep = handler(h, m)
+                    if keep == false {
+                        set open = false
+                    }
+                }
+            }
+        }
+    }
+    close_conn(h)
+    return true
+}
+
+// worker 里一律不写模块级变量：std\thread.impor 写明"裸并发改全局/容器属未定义行为"，
+// 实测在 4 worker 下改 __srv_served 会让进程直接消失（无栈、无 stderr）。
+// 计数交给 atomic（std.atomic.counter），调用方自己决定要不要，不塞进热路径。
+def _make_worker(srv, handler, idle_ms) {
+    // 每个 worker 一块私有 arena：worker 之间不共享，热路径不碰 ffi_alloc
+    var arena = ffi_alloc(ARENA + 16)
+    var tvbuf = ffi_alloc(8)
+    var peerbuf = ffi_alloc(24)
+    var lenbuf = ffi_alloc(8)
+    def worker() {
+        while !__srv_stop {
+            var c = accept(srv, peerbuf, lenbuf)
+            if c > 0 {
+                serve_conn(c, handler, idle_ms, arena, tvbuf)
+            }
+        }
+    }
+    return worker
+}
+
+// 后台线程起服务，立刻返回监听套接字（0 = 失败）。自测/同进程联调用这个。
+export def serve_async(host, port, workers, handler, backlog = 64, idle_ms = 5000) {
+    var srv = listen(host, port, backlog)
+    if srv == 0 {
+        return 0
+    }
+    set __srv_stop = false
+    var n = workers
+    if n < 1 {
+        set n = 1
+    }
+    if n > 8 {
+        set n = 8
+    }
+    var i = 0
+    while i < n {
+        thr.spawn(_make_worker(srv, handler, idle_ms))
+        set i = i + 1
+    }
+    return srv
+}
+
+// 阻塞式：自己顶一个 worker，其余 workers-1 个开线程（跟 std.httpd 的 serve 同形）
+export def serve(host, port, workers, handler, backlog = 64, idle_ms = 5000) {
+    var srv = listen(host, port, backlog)
+    if srv == 0 {
+        return 0
+    }
+    set __srv_stop = false
+    var n = workers
+    if n < 1 {
+        set n = 1
+    }
+    if n > 8 {
+        set n = 8
+    }
+    var i = 1
+    while i < n {
+        thr.spawn(_make_worker(srv, handler, idle_ms))
+        set i = i + 1
+    }
+    print("ImporNet ws 服务已启动：ws://" + to_str(host) + ":" + to_str(port) + "/（" + to_str(n) + " 线程）")
+    var mine = _make_worker(srv, handler, idle_ms)
+    mine()
+    ffi_call(ST["lib"], "closesocket", [srv], "int", ["int"])
+    return port
+}
+
+

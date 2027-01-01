@@ -1,0 +1,17 @@
+// t_ml2.impor — ImporML 数值路径双端对拍（不打印对象，只打印数字/数组）
+
+import imporml as ai
+
+ai.set_seed(7)
+var x = ai.tensor([[1.0, 2.0], [3.0, 4.0]])
+var w = ai.tensor([[0.5], [0.25]])
+var y = ai.matmul(x, w)
+print(y.flat())
+print(y.rows)
+print(y.cols)
+
+var s = ai.softmax(ai.array([1.0, 2.0, 3.0]))
+print(s.flat())
+print(ai.sum_all(ai.ones([2, 3])).flat())
+print(ai.mean(ai.tensor([[1.0, 2.0], [3.0, 4.0]])).flat())
+print(ai.relu(ai.array([-1.0, 0.0, 2.0])).flat())

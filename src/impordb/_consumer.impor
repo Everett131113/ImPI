@@ -1,0 +1,55 @@
+// ImporDB/_consumer.impor —— 「外部消费者」样例：把 Igame 的 isave 手写存档换成 ImporDB
+//
+// 跑法（在 ImporDB 目录里）：
+//     impor run _consumer.impor
+//
+// 下面四件事，原先在 Igame\isave.impor 里各写了一遍：
+//   最高分 / 关卡解锁 / 存档槽 / 统计与游玩记录
+// 换成 ImporDB 之后它们共用一个表、一份落盘、一套备份。
+
+import ImporDB as db
+
+def main()
+    print("== 消费者：lastdef 的存档 ==")
+    var h = db.open_db("consumer_data")
+    var g = db.open_table(h, "lastdef")
+    db.drop(g)
+
+    // 1) 最高分：原来 isave.set_best(game, score)
+    if 120 > db.get_row(g, "best", 0)
+        db.put_row(g, "best", 120)
+    if 90 > db.get_row(g, "best", 0)
+        db.put_row(g, "best", 90)
+    print("最高分 = " + to_str(db.get_row(g, "best", 0)) + "（120 后写 90 不应降级）")
+
+    // 2) 关卡解锁：原来 unlock(game, level) / is_unlocked(game, level)
+    db.put_row(g, "unlock", { "1": true, "2": true, "3": false })
+
+    // 3) 存档槽：原来 save_slot / load_slot / restore_slot 三套备份逻辑
+    db.put_row(g, "slot1", { "hp": 80, "wave": 12, "at": "十七号机房", "bag": ["鱼网", "灯"] })
+
+    // 4) 统计与游玩记录：原来 set_max / touch / plays / last_played
+    db.put_row(g, "stat", { "combo": 33, "wave": 12 })
+    db.put_row(g, "plays", 1)
+    db.put_row(g, "last", now())
+
+    // 一次 flush = 一次原子落盘；改动全在里面，不存在"写一半"
+    db.flush(g)
+
+    // 模拟下一次启动：丢内存、只从磁盘读
+    db.reload(g)
+    var s1 = db.get_row(g, "slot1", none)
+    print("读回存档槽 = " + s1["at"] + " · wave=" + to_str(s1["wave"]) + " · 背包=" + to_str(len(s1["bag"])))
+    print("解锁表条目 = " + to_str(len(db.get_row(g, "unlock", none))))
+    print("最高分仍在 = " + to_str(db.get_row(g, "best", 0)))
+
+    // 按字段等值查：所有 wave=12 的字典行
+    var hits = db.find_eq(g, "wave", 12)
+    print("wave=12 的行数 = " + to_str(len(hits)))
+
+    var r = db.integrity(g)
+    print("体检 ok=" + to_str(r["ok"]) + " rows=" + to_str(r["rows"]) + " 有备份=" + to_str(r["has_bak"]))
+    print("表文件 = " + r["file"])
+    return 0
+
+main()

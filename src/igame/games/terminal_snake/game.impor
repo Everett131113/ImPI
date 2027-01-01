@@ -1,0 +1,295 @@
+// ============================================================
+// 《终端贪吃蛇》 terminal_snake
+// ------------------------------------------------------------
+// icon 模块的实战消费者：只用控制台半块字符画布（一个字符
+// 顶两个像素，上行前景、下行背景），不开任何窗口。
+//
+//   正常玩： python -m impor run games/terminal_snake/game.impor
+//   自动跑： python -m impor run games/terminal_snake/game.impor demo 90
+//            （自检用：不读键盘，贪心自动吃，跑完打印一行统计）
+//
+//   方向键 / WASD 转向    ESC 退出    死了按 R 重开
+//
+// 画布：48×48 像素 = 24×24 个 2×2 的格子，最外一圈当墙。
+// ============================================================
+
+import icon
+
+var COLS = 24
+var ROWS = 24
+var CELL = 2
+var PW = COLS * CELL
+var PH = ROWS * CELL
+
+var CV = none
+var SNAKE = []
+var DIR = [1, 0]
+var QUEUE = []
+var FOOD = [12, 12]
+var SCORE = 0
+var BEST = 0
+var ALIVE = true
+var STEP = 0.12
+var ACC = 0.0
+var DRAWN = 0
+
+var C_BG = icon.rgb(10, 12, 18)
+var C_WALL = icon.rgb(52, 60, 84)
+var C_BODY = icon.rgb(64, 190, 120)
+var C_BODY2 = icon.rgb(44, 150, 96)
+var C_HEAD = icon.rgb(150, 255, 190)
+var C_FOOD = icon.rgb(235, 92, 92)
+var C_BAR = icon.rgb(240, 200, 90)
+var C_DEAD = icon.rgb(200, 48, 48)
+
+// ---------------- 状态 ----------------
+
+def occupied(x, y)
+    var i = 0
+    while i < len(SNAKE)
+        if SNAKE[i][0] == x and SNAKE[i][1] == y
+            return true
+        i = i + 1
+    return false
+
+def place_food()
+    var tries = 0
+    while tries < 500
+        var fx = randi(1, COLS - 2)
+        var fy = randi(1, ROWS - 2)
+        if occupied(fx, fy) == false
+            FOOD = [fx, fy]
+            return true
+        tries = tries + 1
+    return false
+
+def reset()
+    SNAKE = []
+    arrappend(SNAKE, [12, 12])
+    arrappend(SNAKE, [11, 12])
+    arrappend(SNAKE, [10, 12])
+    DIR = [1, 0]
+    QUEUE = []
+    SCORE = 0
+    STEP = 0.12
+    ACC = 0.0
+    ALIVE = true
+    place_food()
+    return true
+
+// ---------------- 输入 ----------------
+
+def turn(nx, ny)
+    var last = DIR
+    if len(QUEUE) > 0
+        last = QUEUE[len(QUEUE) - 1]
+    if last[0] + nx == 0 and last[1] + ny == 0
+        return false
+    if last[0] == nx and last[1] == ny
+        return false
+    if len(QUEUE) < 2
+        arrappend(QUEUE, [nx, ny])
+    return true
+
+def poll_keys()
+    if icon.key(icon.VK_LEFT) or icon.key(65)
+        turn(-1, 0)
+    if icon.key(icon.VK_RIGHT) or icon.key(68)
+        turn(1, 0)
+    if icon.key(icon.VK_UP) or icon.key(87)
+        turn(0, -1)
+    if icon.key(icon.VK_DOWN) or icon.key(83)
+        turn(0, 1)
+    return true
+
+// ---------------- 一帧推进 ----------------
+
+def step()
+    if len(QUEUE) > 0
+        DIR = QUEUE[0]
+        var q = []
+        var j = 1
+        while j < len(QUEUE)
+            arrappend(q, QUEUE[j])
+            j = j + 1
+        QUEUE = q
+
+    var hx = SNAKE[0][0] + DIR[0]
+    var hy = SNAKE[0][1] + DIR[1]
+    if hx < 1 or hx > COLS - 2 or hy < 1 or hy > ROWS - 2
+        ALIVE = false
+        return false
+
+    var i = 0
+    while i < len(SNAKE) - 1
+        if SNAKE[i][0] == hx and SNAKE[i][1] == hy
+            ALIVE = false
+            return false
+        i = i + 1
+
+    var grow = (hx == FOOD[0] and hy == FOOD[1])
+    var ns = []
+    arrappend(ns, [hx, hy])
+    var keep = len(SNAKE) - 1
+    if grow
+        keep = len(SNAKE)
+    i = 0
+    while i < keep
+        arrappend(ns, SNAKE[i])
+        i = i + 1
+    SNAKE = ns
+
+    if grow
+        SCORE = SCORE + 1
+        if SCORE > BEST
+            BEST = SCORE
+        if STEP > 0.055
+            STEP = STEP * 0.962
+        place_food()
+    return true
+
+// ---------------- 画 ----------------
+
+def draw()
+    icon.clear(CV, C_BG)
+    var wall = C_WALL
+    if ALIVE == false
+        wall = C_DEAD
+    icon.rect(CV, 0, 0, PW, CELL, wall)
+    icon.rect(CV, 0, PH - CELL, PW, CELL, wall)
+    icon.rect(CV, 0, 0, CELL, PH, wall)
+    icon.rect(CV, PW - CELL, 0, CELL, PH, wall)
+
+    icon.rect(CV, FOOD[0] * CELL, FOOD[1] * CELL, CELL, CELL, C_FOOD)
+
+    var i = 0
+    while i < len(SNAKE)
+        var col = C_BODY
+        if i == 0
+            col = C_HEAD
+        elif i % 2 == 1
+            col = C_BODY2
+        icon.rect(CV, SNAKE[i][0] * CELL, SNAKE[i][1] * CELL, CELL, CELL, col)
+        i = i + 1
+
+    var n = SCORE
+    if n > COLS - 2
+        n = COLS - 2
+    if n > 0
+        icon.rect(CV, CELL, PH - CELL - CELL, n * CELL, CELL - 1, C_BAR)
+
+    icon.present(CV)
+    DRAWN = DRAWN + 1
+    return true
+
+// ---------------- 自动挡（demo 自检用） ----------------
+
+def demo_steer()
+    var hx = SNAKE[0][0]
+    var hy = SNAKE[0][1]
+    var opts = []
+    if FOOD[0] > hx
+        arrappend(opts, [1, 0])
+    if FOOD[0] < hx
+        arrappend(opts, [-1, 0])
+    if FOOD[1] > hy
+        arrappend(opts, [0, 1])
+    if FOOD[1] < hy
+        arrappend(opts, [0, -1])
+    arrappend(opts, [DIR[1], DIR[0]])
+    arrappend(opts, [0 - DIR[1], 0 - DIR[0]])
+
+    var i = 0
+    while i < len(opts)
+        var o = opts[i]
+        var nx = hx + o[0]
+        var ny = hy + o[1]
+        var safe = true
+        if nx < 1 or nx > COLS - 2 or ny < 1 or ny > ROWS - 2
+            safe = false
+        if safe and occupied(nx, ny)
+            safe = false
+        if safe
+            turn(o[0], o[1])
+            return true
+        i = i + 1
+    return false
+
+// ---------------- 主循环 ----------------
+
+def play(demo, limit)
+    reset()
+    var tlast = clock()
+    var loops = 0
+    var stopped = false
+    while stopped == false
+        var t = clock()
+        var dt = t - tlast
+        tlast = t
+        if dt > 0.05
+            dt = 0.05
+
+        if demo
+            demo_steer()
+        else
+            poll_keys()
+            if icon.key(icon.VK_ESC)
+                stopped = true
+
+        ACC = ACC + dt
+        while ACC >= STEP
+            ACC = ACC - STEP
+            step()
+            if ALIVE == false
+                ACC = 0.0
+                break
+
+        draw()
+        loops = loops + 1
+
+        if demo and loops >= limit
+            stopped = true
+        if demo and ALIVE == false
+            stopped = true
+
+        var cost = clock() - t
+        if cost < 0.033
+            sleep(0.033 - cost)
+
+    if ALIVE == false and demo == false
+        // 死了不急着关窗：等 R 重开或 ESC 退出
+        var waiting = true
+        while waiting
+            draw()
+            if icon.key(82)
+                reset()
+                tlast = clock()
+                ACC = 0.0
+                waiting = false
+            if icon.key(icon.VK_ESC)
+                waiting = false
+            sleep(0.05)
+    return true
+
+def main()
+    var argv = args()
+    var demo = false
+    var limit = 90
+    if len(argv) > 0
+        if to_str(argv[0]) == "demo"
+            demo = true
+    if len(argv) > 1
+        limit = int(argv[1])
+
+    CV = icon.init(PW, ROWS, "Impor 终端贪吃蛇")
+    play(demo, limit)
+    icon.close()
+
+    if demo
+        var msg = "terminal_snake demo: frames=" + to_str(DRAWN) + " score=" + to_str(SCORE) + " alive=" + to_str(ALIVE) + " vw=" + to_str(icon.vw()) + " vh=" + to_str(icon.vh()) + " pix=" + to_str(icon.pw()) + "x" + to_str(icon.ph())
+        print(msg)
+    else
+        print("terminal_snake: 本局得分 " + to_str(SCORE) + "（最高 " + to_str(BEST) + "）")
+    return 0
+
+main()

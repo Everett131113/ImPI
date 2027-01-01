@@ -1,0 +1,181 @@
+// _probe_4ch.impor — CImpor 新增四通道（mkdir / move / append / size）探针
+//
+// 跑法（在 Impor_Master_Files 根下）：
+//   About_Impor\Impor 5.18.0\impor\imporc.exe run CImpor\_probe_4ch.impor
+// 退出码 = 硬失败数（0 为全通过）。
+//
+// 为什么单独一份：selftest_cimpor.impor 钉的是原有 8 通道 + 环境类，
+// failpath_cases.impor 钉的是旧通道的失败路径。这四个是新增的落盘原语，
+// 每条既要验「正常值对」，也要验「失败能抛、并且真被接住」。
+
+import cimpor
+
+var hard = 0
+var base = "_probe_4ch"
+
+
+def rep(name, good, detail)
+    if good
+        print("PASS  " + name)
+        return 0
+    print("FAIL  " + name + " —— " + detail)
+    return 1
+
+
+// 1 mkdir 递归建：a/b/c 三层一次建出来
+def case1()
+    var ok = false
+    try
+        ok = cimpor.mkdir(base + "/a/b/c")
+    catch e
+        return rep("1 mkdir 递归建三层", false, "抛了 " + str(e))
+    var there = cimpor.exists(base + "/a/b/c")
+    return rep("1 mkdir 递归建三层", ok and there, "返回 " + str(ok) + " exists " + str(there))
+
+
+// 2 mkdir 幂等：已存在必须仍返回 true，不能抛
+def case2()
+    var ok = false
+    try
+        ok = cimpor.mkdir(base + "/a/b/c")
+    catch e
+        return rep("2 mkdir 幂等", false, "第二次抛了 " + str(e))
+    return rep("2 mkdir 幂等", ok, "第二次返回 " + str(ok))
+
+
+// 3 write 后 size 读回 10
+def case3()
+    var p = base + "/a/b/c/s.txt"
+    try
+        cimpor.write(p, "0123456789")
+    catch e
+        return rep("3 size 读回 10 字节", false, "写失败 " + str(e))
+    var n = cimpor.size(p)
+    return rep("3 size 读回 10 字节", n == 10, "size " + str(n))
+
+
+// 4 append 返回新增字节数 3，且总长变 13
+def case4()
+    var p = base + "/a/b/c/s.txt"
+    var n = -1
+    try
+        n = cimpor.append(p, "abc")
+    catch e
+        return rep("4 append 返回新增字节数", false, "抛了 " + str(e))
+    var sz = cimpor.size(p)
+    var good = (n == 3) and (sz == 13)
+    return rep("4 append 返回新增字节数", good, "append " + str(n) + " size " + str(sz))
+
+
+// 5 append 的内容真的接在尾部
+def case5()
+    var got = cimpor.read(base + "/a/b/c/s.txt")
+    return rep("5 append 接在尾部", got == "0123456789abc", "读到 " + got)
+
+
+// 6 move 改名：旧名消失、新名出现
+def case6()
+    var a = base + "/a/b/c/s.txt"
+    var b = base + "/a/b/c/m.txt"
+    var ok = false
+    try
+        ok = cimpor.move(a, b)
+    catch e
+        return rep("6 move 改名", false, "抛了 " + str(e))
+    var gone = cimpor.exists(a)
+    var come = cimpor.exists(b)
+    return rep("6 move 改名", ok and (not gone) and come, "旧在 " + str(gone) + " 新在 " + str(come))
+
+
+// 7 move 覆盖已存在目标：内容换成源那份，长度 13
+def case7()
+    var src = base + "/a/b/c/m.txt"
+    var dst = base + "/a/b/c/dst.txt"
+    cimpor.write(dst, "OLD-OLD-OLD")
+    var ok = false
+    try
+        ok = cimpor.move(src, dst)
+    catch e
+        return rep("7 move 覆盖已存在目标", false, "抛了 " + str(e))
+    var sz = cimpor.size(dst)
+    var good = ok and (sz == 13) and (not cimpor.exists(src))
+    return rep("7 move 覆盖已存在目标", good, "size " + str(sz))
+
+
+// 8 move 源不存在：必须抛，且能被 catch 接住
+def case8()
+    var threw = false
+    var msg = ""
+    try
+        cimpor.move(base + "/nope_9z.txt", base + "/x.txt")
+    catch e
+        threw = true
+        msg = str(e)
+    return rep("8 move 源不存在抛错", threw, "抛 " + str(threw) + " " + msg)
+
+
+// 9 size 文件不存在：必须抛
+def case9()
+    var threw = false
+    var msg = ""
+    try
+        cimpor.size(base + "/nope_9z.txt")
+    catch e
+        threw = true
+        msg = str(e)
+    return rep("9 size 文件不存在抛错", threw, "抛 " + str(threw) + " " + msg)
+
+
+// 10 append 到不存在目录：必须抛（这是内建最坑的一条——内建直接 exit）
+def case10()
+    var threw = false
+    var msg = ""
+    try
+        cimpor.append(base + "/no_such_dir_9z/x.txt", "x")
+    catch e
+        threw = true
+        msg = str(e)
+    return rep("10 append 到不存在目录抛错", threw, "抛 " + str(threw) + " " + msg)
+
+
+// 11 四通道的返回值契约（exists 布尔 / size 整数 / append 新增字节 / move 布尔）
+// 这里不查 version、channels：Python 侧原生档会剥掉 import、不内联门面，
+// 那两个元信息函数在产物里无处可寻（既有缺口，记在 README「已知限制」）。
+def case11()
+    var p = base + "/a/b/c/k.txt"
+    cimpor.write(p, "x")
+    var e = cimpor.exists(p)
+    var s = cimpor.size(p)
+    var a = cimpor.append(p, "y")
+    var m = cimpor.move(p, base + "/a/b/c/k2.txt")
+    var good = e and (s == 1) and (a == 1) and m
+    return rep("11 四通道返回值契约", good, "exists " + str(e) + " size " + str(s) + " append " + str(a) + " move " + str(m))
+
+
+// 12 dirs 能看到刚落下的文件
+def case12()
+    var lst = cimpor.dirs(base + "/a/b/c")
+    var has = false
+    for x in lst
+        if x == "dst.txt"
+            has = true
+    return rep("12 dirs 看得到新文件", has, "共 " + str(len(lst)) + " 项")
+
+
+print("=== CImpor 四通道探针 ===")
+hard += case1()
+hard += case2()
+hard += case3()
+hard += case4()
+hard += case5()
+hard += case6()
+hard += case7()
+hard += case8()
+hard += case9()
+hard += case10()
+hard += case11()
+hard += case12()
+print("")
+print("HARD=" + str(hard) + " / 12")
+cimpor.system("cmd /c rmdir /s /q " + base) 
+exit(hard)

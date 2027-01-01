@@ -1,0 +1,1328 @@
+# impe.impor —— ImPE x64：Impor 自己的 PE 生成后端（大库）
+#
+# 定位：给 .impor 一条不经 tcc / gcc / 汇编器 / 链接器的落地路径。
+# 它不是编译器前端，也不吃 C —— 它吃"已经决定好的机器码意图"，
+# 自己写出 PE32+ 文件。谁把 .impor 翻成这些意图（imporc 的 IR、
+# 或者手工调这里的最小发射器），ImPE 就负责把它变成能双击的 exe。
+#
+# 版本 0.4.0（M2 + IR 层）能力：
+#   字节层 / 字符串常量池 / PE32+ 写出 / 整数与字符串输出 / exit
+#   + 栈帧与局部变量 / 整数四则与取模前的地板除 / 比较分支 / def 调用
+#   + 字符串变量与字符串相等
+#   + 栈对齐自愈：每个 call 点按 PAR 自动补/撤 8 字节（不再要求先写序言）
+#   —— 配合 impe_asm.impor，能吃 imporc 那套 asm 行 IR，逐字节一致。
+#
+# 三条从 pe_gen.impor 抄下来的硬约束（别改）：
+#   1. Impor 的 % 是截断取模，-1 % 256 得 -1，写字节前必须过 by()。
+#   2. 函数实参位置不能出现二元算式，f(256 - off) 会被当成两个参数，
+#      所以往函数里塞算式之前一律先落成局部变量。
+#   3. 不能用 ord()：文件一长，Impor 会把 ord 从符号表里丢掉，
+#      所以这里用可打印 ASCII 表加 strfind 反查字符码。
+#
+# 节布局（沿用 pe_gen 已验证的一套，一个 .text 占一节）：
+#   [0, 6144)        机器码
+#   [6150, 7150)     字符串常量池（含每条末尾换行）
+#   [7168, ...)      导入描述符 / IAT / ILT / DLL 名 / hint+name
+#   SECT_SIZE 8192，文件 = 512 字节头 + 8192 字节节
+
+var IMPE_VERSION = "0.4.0"
+
+# 全部模块级状态必须在这里一次性声明完。
+# 坑：函数体里 set 一个还没声明过的全局，编译期直接 E1008（模块名还会被
+# 加上 imx_ 前缀），所以哪怕声明看着"离得远"，也不能放到下面去。
+var CODE = []
+var STRPOOL = []
+var STROFF = []
+var STRLEN = []
+var STRVAL = []
+
+# M1：函数表与调用回填表。
+#   FNAME/FADDR  已登记函数的入口偏移
+#   CFN/CPOS     还没回填的 call 指令：函数名 + rel32 字段位置
+var FNAME = []
+var FADDR = []
+var CFN = []
+var CPOS = []
+
+# 0.4.0：栈对齐记账。
+#   Windows loader 交给入口点那一刻 rsp 是 8 (mod 16)（它先 call 了一句），
+#   而 Win64 要求"进 call 的那一瞬 rsp 是 0 (mod 16)"。差的就是这 8 字节。
+#   PAR 记当前 rsp 相对入口的偏移；取模 16 只有 0 和 8 两种活法。
+#   E 每个 call 点自己按 PAR 补 8 / 撤 8，所以"忘写序言"也不会排出一个
+#   一跑就 0xC0000005 的 exe（这一轮真踩过：exit 里 call [ExitProcess] 落在 8 上）。
+var PAR = 8
+var PARSAVE = 8
+
+var OFF_FMT = 6144
+var OFF_DESC = 7168
+var OFF_IAT = 7248
+var OFF_ILT = 7280
+var OFF_DLL = 7312
+var OFF_H1 = 7328
+var OFF_H2 = 7344
+var OFF_H3 = 7360
+var OFF_IAT_GET = 7248
+var OFF_IAT_WRITE = 7256
+var OFF_IAT_EXIT = 7264
+var SECT_SIZE = 8192
+
+# PE 规范里导入表的所有指针填的都是 RVA 不是节内偏移；节 VA 固定 4096，
+# 所以节内偏移统一 +4096。
+var RVA_IAT = 11344
+var RVA_ILT = 11376
+var RVA_DLL = 11408
+var RVA_H1 = 11424
+var RVA_H2 = 11440
+var RVA_H3 = 11456
+
+var STRBASE = 6150
+var STRMAX = 1000
+
+
+def version() -> str
+    return IMPE_VERSION
+
+
+export version
+
+
+# ============ 1. 字节层 ============
+
+def by(v) -> int
+    return ((v % 256) + 256) % 256
+
+
+export by
+
+
+def u32(v) -> int
+    var u = v
+    if u < 0
+        set u = u + 4294967296
+    return u
+
+
+export u32
+
+
+def put16(buf, v) -> list
+    var lo = by(v)
+    var hi = int(v / 256)
+    var r = buf + [lo]
+    return r + [by(hi)]
+
+
+export put16
+
+
+def put32(buf, v) -> list
+    var u = v
+    if u < 0
+        set u = u + 4294967296
+    var hi = int(u / 65536)
+    return put16(put16(buf, u), hi)
+
+
+export put32
+
+
+def put64(buf, v) -> list
+    var hi = int(v / 4294967296)
+    return put32(put32(buf, v), hi)
+
+
+export put64
+
+
+def padto(buf, n) -> list
+    var r = buf
+    while len(r) < n
+        set r = r + [0]
+    return r
+
+
+export padto
+
+
+# 就地改一个 32 位小端字段。pos 是列表下标。
+def put32at(buf, pos, v) -> list
+    var u = v
+    if u < 0
+        set u = u + 4294967296
+    var b0 = by(u)
+    var b1 = by(int(u / 256))
+    var b2 = by(int(u / 65536))
+    var b3 = by(int(u / 16777216))
+    var r = buf
+    set r[pos] = b0
+    set r[pos + 1] = b1
+    set r[pos + 2] = b2
+    set r[pos + 3] = b3
+    return r
+
+
+export put32at
+
+
+# ============ 2. 机器码缓冲 ============
+
+def reset()
+    set CODE = []
+    set STRPOOL = []
+    set STROFF = []
+    set STRLEN = []
+    set STRVAL = []
+    set FNAME = []
+    set FADDR = []
+    set CFN = []
+    set CPOS = []
+    set PAR = 8
+    set PARSAVE = 8
+
+
+export reset
+
+
+def code_len() -> int
+    return len(CODE)
+
+
+export code_len
+
+
+def em(b)
+    set CODE = CODE + [by(b)]
+
+
+export em
+
+
+def emq(bs)
+    var r = []
+    var i = 0
+    while i < len(bs)
+        var x = by(bs[i])
+        set r = r + [x]
+        set i = i + 1
+    set CODE = CODE + r
+
+
+export emq
+
+
+def here() -> int
+    return len(CODE)
+
+
+export here
+
+
+def fix32(pos, v)
+    var u = v
+    if u < 0
+        set u = u + 4294967296
+    var b0 = by(u)
+    var b1 = by(int(u / 256))
+    var b2 = by(int(u / 65536))
+    var b3 = by(int(u / 16777216))
+    set CODE[pos] = b0
+    set CODE[pos + 1] = b1
+    set CODE[pos + 2] = b2
+    set CODE[pos + 3] = b3
+
+
+export fix32
+
+
+def fix64(pos, v)
+    var u = v
+    var neg = 0
+    if u < 0
+        set u = u + 4294967296
+        set neg = 1
+    var b0 = by(u)
+    var b1 = by(int(u / 256))
+    var b2 = by(int(u / 65536))
+    var b3 = by(int(u / 16777216))
+    # 负数要补足高 32 位的符号扩展（全 255），否则 -13 会写成 0xFFFFFFF3
+    # = 4294967283，产物打出来是那个大数而不是 -13。
+    var hb = 0
+    if neg == 1
+        set hb = 255
+    set CODE[pos] = b0
+    set CODE[pos + 1] = b1
+    set CODE[pos + 2] = b2
+    set CODE[pos + 3] = b3
+    set CODE[pos + 4] = hb
+    set CODE[pos + 5] = hb
+    set CODE[pos + 6] = hb
+    set CODE[pos + 7] = hb
+
+
+export fix64
+
+
+# 回填一条 rel32：字段在 fieldpos，目标是节内偏移 target。
+# 位移从"字段结束的下一条指令"算起。
+def relto(fieldpos, target)
+    var nxt = fieldpos + 4
+    var d = target - nxt
+    fix32(fieldpos, d)
+
+
+export relto
+
+
+# ============ 3. 字符串常量池 ============
+#
+# 池子在节内从 STRBASE 起、最多 STRMAX 字节；每条末尾自带 '\n'。
+
+# 反斜杠(92)不在表里，遇到时落成 '?'；Impor 的 print 换行是加在池里的。
+var ASC1 = " !" + "\"" + "#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ["
+var ASC2 = "]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+
+
+def chcode(c) -> int
+    var p = strfind(ASC1, c)
+    if p >= 0
+        return p + 32
+    var q = strfind(ASC2, c)
+    if q >= 0
+        return q + 93
+    return 63
+
+
+export chcode
+
+
+# 字符串登记进池子：返回节内偏移，末尾自动补 '\n'（和 print 一个语义）。
+# 同一个串重复登记只占一份。
+def addstr(s) -> int
+    var i = 0
+    while i < len(STRVAL)
+        if STRVAL[i] == s
+            return STROFF[i]
+        set i = i + 1
+    var off = STRBASE + len(STRPOOL)
+    var k = 0
+    while k < len(s)
+        var c = strcut(s, k, k + 1)
+        var b = chcode(c)
+        set STRPOOL = STRPOOL + [b]
+        set k = k + 1
+    set STRPOOL = STRPOOL + [10]
+    if len(STRPOOL) > STRMAX
+        print("ImPE: 字符串常量池溢出：", len(STRPOOL), " > ", STRMAX)
+    set STROFF = STROFF + [off]
+    set STRLEN = STRLEN + [len(s) + 1]
+    set STRVAL = STRVAL + [s]
+    return off
+
+
+export addstr
+
+
+def strlen_at(off) -> int
+    var i = 0
+    while i < len(STROFF)
+        if STROFF[i] == off
+            return STRLEN[i]
+        set i = i + 1
+    return 1
+
+
+export strlen_at
+
+
+def strpool_len() -> int
+    return len(STRPOOL)
+
+
+export strpool_len
+
+
+# ============ 4. x64 发射器（M0）============
+#
+# 栈模型：进函数 push rbp / mov rbp,rsp / sub rsp,128。
+#   [rsp+0,32)   调用影子空间
+#   [rsp+32]     第 5 个实参槽（WriteFile 的第五参）
+#   [rsp+40]     临时量（&written）
+#   [rsp+64,...) 十进制倒写的缓冲区
+# 约定：rax 是表达式结果，rdi 是数字游标，r10 是写完位置。
+
+def par() -> int
+    return PAR
+
+
+export par
+
+
+# call 前把 rsp 抹到 0 (mod 16)：PAR%16 是 8 就补一句 sub rsp,8。
+# 必须和 par_pad_close 成对；中间挪 8 字节不会污染暂存区，帧里留了 128 字节余量。
+def par_pad_open()
+    if PAR % 16 == 8
+        emq([72, 131, 236, 8])
+
+
+export par_pad_open
+
+
+def par_pad_close()
+    if PAR % 16 == 8
+        emq([72, 131, 196, 8])
+
+
+export par_pad_close
+
+
+# 程序的"落地"序言：不打算写 op_begin 的程序，第一句先来这个，
+# 把 loader 留的那 8 字节余数抹平，之后一路 0 (mod 16)。
+def op_entry()
+    emq([72, 131, 236, 8])
+    set PAR = PAR - 8
+
+
+export op_entry
+
+
+def op_begin()
+    op_begin_n(0)
+
+
+export op_begin
+
+
+# 帧大小：每个局部变量 8 字节，再加 128 字节（32 影子 + 数字缓冲 + 余量），
+# 并向上取整到 16。WriteFile 不检查栈对齐，但真按 Win64 来之后才不会有
+# "某个调用方一换就崩"的怪事，所以现在就对齐。
+def frame_size(n) -> int
+    var r = 8 * n + 128
+    var m = r % 16
+    # 不写 if：C 后端在"块里 set 外层 var"上会生成错名字（这一轮真踩到了），
+    # (16 - m) % 16 天然就是 0 或补齐量。
+    var pad = (16 - m) % 16
+    return r + pad
+
+
+export frame_size
+
+
+# 局部变量 slot 在栈上的位移（rbp 往低地址长）。
+def slot_disp(slot) -> int
+    return 0 - (8 * (slot + 1))
+
+
+export slot_disp
+
+
+# 写一个 32 位立即数（指令里的 imm32 / disp32）。
+def em32(v)
+    var u = u32(v)
+    em(u)
+    em(int(u / 256))
+    em(int(u / 65536))
+    em(int(u / 16777216))
+
+
+export em32
+
+
+def op_begin_n(n)
+    em(85)
+    emq([72, 137, 229])
+    emq([72, 129, 236])
+    var s = frame_size(n)
+    em32(s)
+    set PARSAVE = PAR
+    set PAR = PAR - 8 - s
+
+
+export op_begin_n
+
+
+# 收尾：mov rsp,rbp 一次性丢掉整帧，再 pop rbp 回到进门前的 rsp。
+# 所以 PAR 直接还原成 op_begin_n 那会儿记下的值（不是就地加减）。
+def op_end()
+    emq([72, 137, 236])
+    em(93)
+    em(195)
+    set PAR = PARSAVE
+
+
+export op_end
+
+
+# 把 rax（无符号）十进制倒着写进 [rdi] 之前的空间，rdi 递减。
+def gen_udigits()
+    emq([72, 199, 193, 10, 0, 0, 0])
+    var lstart = here()
+    emq([72, 49, 210])
+    emq([72, 247, 241])
+    emq([128, 194, 48])
+    emq([72, 255, 207])
+    emq([136, 23])
+    emq([72, 133, 192])
+    emq([15, 133, 0, 0, 0, 0])
+    var jnz = here() - 4
+    relto(jnz, lstart)
+
+
+export gen_udigits
+
+
+# 有符号：先测符号，负数 neg 成绝对值，数字写完在更靠前补 '-'。
+def gen_sdigits()
+    emq([49, 219])
+    emq([72, 133, 192])
+    emq([15, 137, 0, 0, 0, 0])
+    var jns = here() - 4
+    emq([72, 247, 216])
+    emq([187, 1, 0, 0, 0])
+    var lno = here()
+    relto(jns, lno)
+    gen_udigits()
+    emq([133, 219])
+    emq([15, 132, 0, 0, 0, 0])
+    var jz2 = here() - 4
+    emq([72, 255, 207])
+    emq([198, 7, 45])
+    var ldone = here()
+    relto(jz2, ldone)
+
+
+export gen_sdigits
+
+
+# 把 [rdi, r10) 加上一个换行写到 stdout。
+def gen_flush()
+    emq([65, 198, 2, 10])
+    par_pad_open()
+    emq([185, 245, 255, 255, 255])
+    emq([255, 21])
+    var q1 = here()
+    emq([0, 0, 0, 0])
+    relto(q1, OFF_IAT_GET)
+    emq([72, 137, 193])
+    emq([72, 137, 250])
+    emq([77, 137, 208])
+    emq([73, 41, 248])
+    emq([73, 255, 192])
+    emq([76, 141, 76, 36, 40])
+    emq([72, 199, 68, 36, 32, 0, 0, 0, 0])
+    emq([255, 21])
+    var q2 = here()
+    emq([0, 0, 0, 0])
+    relto(q2, OFF_IAT_WRITE)
+    par_pad_close()
+
+
+export gen_flush
+
+
+# rax 里是要输出的整数 → 变成一行十进制加换行。
+def gen_printf()
+    emq([72, 141, 124, 36, 64])
+    emq([76, 141, 84, 36, 64])
+    gen_sdigits()
+    gen_flush()
+
+
+export gen_printf
+
+
+# 按节内偏移写出 off 起、长度 n 的字节（n 是编译期常量）。
+def gen_write_off(off, n)
+    par_pad_open()
+    emq([185, 245, 255, 255, 255])
+    emq([255, 21])
+    var q1 = here()
+    emq([0, 0, 0, 0])
+    relto(q1, OFF_IAT_GET)
+    emq([72, 137, 193])
+    emq([72, 141, 21])
+    var lp = here()
+    emq([0, 0, 0, 0])
+    relto(lp, off)
+    emq([65, 184])
+    em(n)
+    em(0)
+    em(0)
+    em(0)
+    emq([76, 141, 76, 36, 40])
+    emq([72, 199, 68, 36, 32, 0, 0, 0, 0])
+    emq([255, 21])
+    var q2 = here()
+    emq([0, 0, 0, 0])
+    relto(q2, OFF_IAT_WRITE)
+    par_pad_close()
+
+
+export gen_write_off
+
+
+# 打印一个编译期常量整数（一行）。
+def op_print_int(v)
+    emq([72, 184])
+    var p = here()
+    emq([0, 0, 0, 0, 0, 0, 0, 0])
+    fix64(p, v)
+    gen_printf()
+
+
+export op_print_int
+
+
+# 打印一个字符串常量（一行，自动换行）。
+def op_print_str(s)
+    var off = addstr(s)
+    var n = strlen_at(off)
+    gen_write_off(off, n)
+
+
+export op_print_str
+
+
+# 退出并返回退出码。
+def op_exit(code)
+    emq([185])
+    var p = here()
+    emq([0, 0, 0, 0])
+    fix32(p, code)
+    par_pad_open()
+    emq([255, 21])
+    var q = here()
+    emq([0, 0, 0, 0])
+    relto(q, OFF_IAT_EXIT)
+    par_pad_close()
+
+
+export op_exit
+
+
+# ============ 5. M1：变量、算术、分支、函数 ============
+#
+# 约定写在这里，后面每条指令都照它发：
+#   局部变量   slot i 在 [rbp - 8*(i+1)]，从 0 编号
+#   表达式结果 永远在 rax
+#   实参       最多 6 个，先落到 [rsp+8*i]，再搬进 rdi/rsi/rdx/rcx/r8/r9
+#   返回值     rax
+#   寄存器     只保证 rax；其余（连 rbx/rdi/rsi）一律视为易失，调用方不许指望
+#
+# 为什么实参先落栈再搬寄存器：Impor 表达式是左结合的、求值也是逐个来的，
+# 直接 push 会在"算第二个实参"的窗口里把 rsp 弄成 8 字节错位，那个窗口里
+# 只要有一次调用（递归就是），被调函数里的 WriteFile 就在错位上跑。
+# 先 sub rsp 开一块对齐的暂存区，算完再统一搬，错位窗口就不存在了。
+
+def op_int(v)
+    emq([72, 184])
+    var p = here()
+    emq([0, 0, 0, 0, 0, 0, 0, 0])
+    fix64(p, v)
+
+
+export op_int
+
+
+def op_slot(slot)
+    emq([72, 139, 133])
+    var d = slot_disp(slot)
+    em32(d)
+
+
+export op_slot
+
+
+def op_set(slot)
+    emq([72, 137, 133])
+    var d = slot_disp(slot)
+    em32(d)
+
+
+export op_set
+
+
+def op_add_slot(slot)
+    emq([72, 3, 133])
+    var d = slot_disp(slot)
+    em32(d)
+
+
+export op_add_slot
+
+
+def op_sub_slot(slot)
+    emq([72, 43, 133])
+    var d = slot_disp(slot)
+    em32(d)
+
+
+export op_sub_slot
+
+
+def op_mul_slot(slot)
+    emq([72, 15, 175, 133])
+    var d = slot_disp(slot)
+    em32(d)
+
+
+export op_mul_slot
+
+
+# 截断除法（C 语义，向零取整）。留作对照：Impor 的 div(a,b) 是地板除，
+# `/` 是真除法（出浮点，本库还没有浮点），真正该用的是下面的 op_div_slot。
+def op_idiv_slot(slot)
+    emq([72, 139, 141])
+    var d = slot_disp(slot)
+    em32(d)
+    emq([72, 153])
+    emq([72, 247, 249])
+
+
+export op_idiv_slot
+
+
+# idiv 之后的符号修正：ax 里是「截断商 q / 截断余数 r」，这里把它掰成
+# 地板语义——余数不为零且余数与除数异号时，q 减一、r 加一个除数。
+# 修完 q 仍在 rax，r 仍在 rdx。
+def gen_floor_fix()
+    emq([72, 133, 210])
+    emq([15, 132])
+    var jz_zero = here()
+    emq([0, 0, 0, 0])
+    emq([73, 137, 208])
+    emq([73, 49, 200])
+    emq([15, 137])
+    var jns_same = here()
+    emq([0, 0, 0, 0])
+    emq([72, 255, 200])
+    emq([72, 1, 202])
+    var done = here()
+    relto(jz_zero, done)
+    relto(jns_same, done)
+
+
+export gen_floor_fix
+
+
+# 地板除：rax = rax / slot，向负无穷取整（Impor 的 div 语义）。
+def op_div_slot(slot)
+    emq([72, 139, 141])
+    var d = slot_disp(slot)
+    em32(d)
+    emq([72, 153])
+    emq([72, 247, 249])
+    gen_floor_fix()
+
+
+export op_div_slot
+
+
+# 地板取模：rax = rax % slot，结果与除数同号（Impor 的 % 语义）。
+def op_mod_slot(slot)
+    emq([72, 139, 141])
+    var d = slot_disp(slot)
+    em32(d)
+    emq([72, 153])
+    emq([72, 247, 249])
+    gen_floor_fix()
+    emq([72, 137, 208])
+
+
+export op_mod_slot
+
+
+def op_div_int(v)
+    emq([72, 199, 193])
+    em32(v)
+    emq([72, 153])
+    emq([72, 247, 249])
+    gen_floor_fix()
+
+
+export op_div_int
+
+
+def op_mod_int(v)
+    emq([72, 199, 193])
+    em32(v)
+    emq([72, 153])
+    emq([72, 247, 249])
+    gen_floor_fix()
+    emq([72, 137, 208])
+
+
+export op_mod_int
+
+
+def op_inc(slot)
+    emq([72, 255, 133])
+    var d = slot_disp(slot)
+    em32(d)
+
+
+export op_inc
+
+
+def op_add_int(v)
+    emq([72, 5])
+    em32(v)
+
+
+export op_add_int
+
+
+def op_sub_int(v)
+    emq([72, 45])
+    em32(v)
+
+
+export op_sub_int
+
+
+def op_cmp_slot(slot)
+    emq([72, 59, 133])
+    var d = slot_disp(slot)
+    em32(d)
+
+
+export op_cmp_slot
+
+
+def op_cmp_int(v)
+    emq([72, 61])
+    em32(v)
+
+
+export op_cmp_int
+
+
+# 把 rax 打出去（十进制一行）。
+def op_print_rax()
+    gen_printf()
+
+
+export op_print_rax
+
+
+# ---- 字符串变量 ----
+#
+# 本版不做堆：一个字符串变量就是「地址 + 长度」两个槽。
+#   地址：lea rax,[rip+disp] 现取（代码和数据同节，RVA 差恒等于节内偏移差），
+#         所以地址存进槽里的那一刻就被运行时算实了，不需要重定位表。
+#   长度：存"不含换行"的字节数；池子里每条都带末尾换行，打印时写 长度+1。
+
+def op_str_at(offslot, lenslot, s)
+    var off = addstr(s)
+    var n = strlen_at(off)
+    emq([72, 141, 5])
+    var p = here()
+    emq([0, 0, 0, 0])
+    relto(p, off)
+    op_set(offslot)
+    emq([72, 199, 133])
+    var d = slot_disp(lenslot)
+    em32(d)
+    var bare = n - 1
+    em32(bare)
+
+
+export op_str_at
+
+
+def op_str_len(lenslot, outslot)
+    op_slot(lenslot)
+    op_set(outslot)
+
+
+export op_str_len
+
+
+def op_print_strvar(offslot, lenslot)
+    par_pad_open()
+    emq([185, 245, 255, 255, 255])
+    emq([255, 21])
+    var q1 = here()
+    emq([0, 0, 0, 0])
+    relto(q1, OFF_IAT_GET)
+    emq([72, 137, 193])
+    emq([72, 139, 149])
+    var d1 = slot_disp(offslot)
+    em32(d1)
+    emq([68, 139, 133])
+    var d2 = slot_disp(lenslot)
+    em32(d2)
+    emq([65, 131, 192, 1])
+    emq([76, 141, 76, 36, 40])
+    emq([72, 199, 68, 36, 32, 0, 0, 0, 0])
+    emq([255, 21])
+    var q2 = here()
+    emq([0, 0, 0, 0])
+    relto(q2, OFF_IAT_WRITE)
+    par_pad_close()
+
+
+export op_print_strvar
+
+
+# 字符串变量之间直接搬（赋值 a = b）。都是「地址+长度」两个槽，四条 mov 就够。
+def op_str_copy(from_off, from_len, to_off, to_len)
+    emq([72, 139, 133])
+    var d1 = slot_disp(from_off)
+    em32(d1)
+    emq([72, 137, 133])
+    var d2 = slot_disp(to_off)
+    em32(d2)
+    emq([72, 139, 133])
+    var d3 = slot_disp(from_len)
+    em32(d3)
+    emq([72, 137, 133])
+    var d4 = slot_disp(to_len)
+    em32(d4)
+
+
+export op_str_copy
+
+
+# 两个字符串变量比相等：先比长度，再逐字节比，返回 1/0 在 rax。
+# 这是本库第一条"会在运行时跑循环"的生成代码：rsi/rdi = 两个地址，
+# rcx = 长度，r8 = 逐字节下标。
+def op_str_eq(off1, len1, off2, len2)
+    emq([72, 139, 181])
+    var a1 = slot_disp(off1)
+    em32(a1)
+    emq([72, 139, 189])
+    var a2 = slot_disp(off2)
+    em32(a2)
+    emq([72, 139, 141])
+    var a3 = slot_disp(len1)
+    em32(a3)
+    emq([72, 59, 141])
+    var a4 = slot_disp(len2)
+    em32(a4)
+    emq([15, 133])
+    var j_len = here()
+    emq([0, 0, 0, 0])
+    emq([77, 49, 192])
+    var l_loop = here()
+    emq([76, 57, 200])
+    emq([15, 141])
+    var j_same = here()
+    emq([0, 0, 0, 0])
+    emq([66, 138, 4, 6])
+    emq([66, 58, 4, 7])
+    emq([15, 133])
+    var j_diff = here()
+    emq([0, 0, 0, 0])
+    emq([73, 255, 192])
+    emq([233])
+    var j_back = here()
+    emq([0, 0, 0, 0])
+    var l_one = here()
+    emq([184, 1, 0, 0, 0])
+    emq([233])
+    var j_out = here()
+    emq([0, 0, 0, 0])
+    var l_zero = here()
+    emq([49, 192])
+    var l_end = here()
+    relto(j_len, l_zero)
+    relto(j_diff, l_zero)
+    relto(j_same, l_one)
+    relto(j_back, l_loop)
+    relto(j_out, l_end)
+
+
+export op_str_eq
+
+
+# ---- 分支 ----
+#
+# 每条跳转返回 rel32 字段位置。目标已知就直接给 target（>0 立即回填），
+# 目标在后面的就传 0，等落到位再 relto(位置, 目标)。
+
+def label() -> int
+    return here()
+
+
+export label
+
+
+def jump32(opb, target) -> int
+    em(15)
+    em(opb)
+    var p = here()
+    emq([0, 0, 0, 0])
+    if target > 0
+        relto(p, target)
+    return p
+
+
+export jump32
+
+
+def op_je(target) -> int
+    return jump32(132, target)
+
+
+export op_je
+
+
+def op_jne(target) -> int
+    return jump32(133, target)
+
+
+export op_jne
+
+
+def op_jl(target) -> int
+    return jump32(140, target)
+
+
+export op_jl
+
+
+def op_jge(target) -> int
+    return jump32(141, target)
+
+
+export op_jge
+
+
+def op_jle(target) -> int
+    return jump32(142, target)
+
+
+export op_jle
+
+
+def op_jg(target) -> int
+    return jump32(143, target)
+
+
+export op_jg
+
+
+def op_jmp(target) -> int
+    em(233)
+    var p = here()
+    emq([0, 0, 0, 0])
+    if target > 0
+        relto(p, target)
+    return p
+
+
+export op_jmp
+
+
+# ---- 函数 ----
+
+def fn_begin(name)
+    set FNAME = FNAME + [name]
+    set FADDR = FADDR + [here()]
+
+
+export fn_begin
+
+
+def fn_count() -> int
+    return len(FNAME)
+
+
+export fn_count
+
+
+def fn_index(name) -> int
+    var i = 0
+    while i < len(FNAME)
+        if FNAME[i] == name
+            return i
+        set i = i + 1
+    return -1
+
+
+export fn_index
+
+
+def fn_pos(name) -> int
+    var i = fn_index(name)
+    if i < 0
+        return -1
+    return FADDR[i]
+
+
+export fn_pos
+
+
+# 开实参暂存区（8*n 向上取整到 16，保证任何时刻 rsp 都是 16 对齐）。
+def args_total(n) -> int
+    var t = 8 * n
+    var m = t % 16
+    var pad = (16 - m) % 16
+    return t + pad
+
+
+export args_total
+
+
+def op_args_open(n)
+    emq([72, 129, 236])
+    var t = args_total(n)
+    em32(t)
+
+
+export op_args_open
+
+
+# 第 i 个实参（rax 里的值）落进暂存区。
+def op_arg_put(i)
+    var q = int(i / 4)
+    var rex = 72 + 4 * q
+    var reg = i % 4
+    var mr = 68 + 8 * reg
+    em(rex)
+    em(137)
+    em(mr)
+    em(36)
+    var d = 8 * i
+    em(d)
+
+
+export op_arg_put
+
+
+# 暂存区搬进寄存器，再撤掉暂存区——此后到 call 之间 rsp 是干净的。
+def op_args_close(n)
+    var i = 0
+    while i < n
+        var q2 = int(i / 4)
+        var rex = 72 + 4 * q2
+        var reg = i % 4
+        var mr = 68 + 8 * reg
+        em(rex)
+        em(139)
+        em(mr)
+        em(36)
+        var d = 8 * i
+        em(d)
+        set i = i + 1
+    emq([72, 129, 196])
+    var t = args_total(n)
+    em32(t)
+
+
+export op_args_close
+
+
+# 被调函数进门后，把第 i 个实参从寄存器搬进自己的 slot。
+def op_param(i, slot)
+    var q = int(i / 4)
+    var rex = 72 + 4 * q
+    var reg = i % 4
+    var mr = 133 + 8 * reg
+    em(rex)
+    em(137)
+    em(mr)
+    var d = slot_disp(slot)
+    em32(d)
+
+
+export op_param
+
+
+def op_call(name, n) -> int
+    par_pad_open()
+    em(232)
+    var p = here()
+    emq([0, 0, 0, 0])
+    par_pad_close()
+    set CFN = CFN + [name]
+    set CPOS = CPOS + [p]
+    return p
+
+
+export op_call
+
+
+# 所有函数体都生成完之后调一次：把每个 call 的 rel32 回填到函数入口。
+def fn_link() -> int
+    var bad = 0
+    var i = 0
+    while i < len(CFN)
+        var t = fn_pos(CFN[i])
+        if t >= 0
+            relto(CPOS[i], t)
+        else
+            print("ImPE: 调用了没登记的函数：", CFN[i])
+            set bad = bad + 1
+        set i = i + 1
+    return bad
+
+
+export fn_link
+
+
+# ============ 6. PE32+ 组装 ============
+
+# 把 CODE + 字符串池 + 导入表 + 头，装成一个完整 exe 的字节列表。
+def build() -> list
+    if len(CODE) > OFF_FMT
+        print("ImPE: 机器码超出预留区：", len(CODE), " > ", OFF_FMT)
+        return []
+
+    var sec = CODE
+    set sec = padto(sec, STRBASE)
+    set sec = sec + STRPOOL
+    set sec = padto(sec, OFF_DESC)
+
+    # 导入描述符：OriginalFirstThunk / TimeDateStamp / ForwarderChain / Name / FirstThunk
+    set sec = put32(sec, RVA_ILT)
+    set sec = put32(sec, 0)
+    set sec = put32(sec, 0)
+    set sec = put32(sec, RVA_DLL)
+    set sec = put32(sec, RVA_IAT)
+    set sec = padto(sec, OFF_IAT)
+
+    # IAT：GetStdHandle, WriteFile, ExitProcess, 0
+    set sec = put64(sec, RVA_H1)
+    set sec = put64(sec, RVA_H2)
+    set sec = put64(sec, RVA_H3)
+    set sec = put64(sec, 0)
+    set sec = padto(sec, OFF_ILT)
+    # ILT 同形
+    set sec = put64(sec, RVA_H1)
+    set sec = put64(sec, RVA_H2)
+    set sec = put64(sec, RVA_H3)
+    set sec = put64(sec, 0)
+    set sec = padto(sec, OFF_DLL)
+
+    # "kernel32.dll"
+    set sec = sec + [107, 101, 114, 110, 101, 108, 51, 50, 46, 100, 108, 108]
+    set sec = sec + [0]
+    set sec = padto(sec, OFF_H1)
+    set sec = sec + [0, 0]
+    set sec = sec + [71, 101, 116, 83, 116, 100, 72, 97, 110, 100, 108, 101]
+    set sec = sec + [0]
+    set sec = padto(sec, OFF_H2)
+    set sec = sec + [0, 0]
+    set sec = sec + [87, 114, 105, 116, 101, 70, 105, 108, 101]
+    set sec = sec + [0]
+    set sec = padto(sec, OFF_H3)
+    set sec = sec + [0, 0]
+    set sec = sec + [69, 120, 105, 116, 80, 114, 111, 99, 101, 115, 115]
+    set sec = sec + [0]
+    set sec = padto(sec, SECT_SIZE)
+
+    var h = []
+    set h = h + [77, 90]
+    set h = padto(h, 60)
+    set h = put32(h, 64)
+
+    set h = h + [80, 69, 0, 0]
+
+    set h = put16(h, 34404)
+    set h = put16(h, 1)
+    set h = put32(h, 0)
+    set h = put32(h, 0)
+    set h = put32(h, 0)
+    set h = put16(h, 240)
+    set h = put16(h, 34)
+
+    set h = put16(h, 523)
+    set h = h + [0, 0]
+    set h = put32(h, 512)
+    set h = put32(h, 0)
+    set h = put32(h, 0)
+    set h = put32(h, 4096)
+    set h = put32(h, 4096)
+    set h = put64(h, 5368709120)
+    set h = put32(h, 4096)
+    set h = put32(h, 512)
+    set h = put16(h, 6)
+    set h = put16(h, 0)
+    set h = put16(h, 0)
+    set h = put16(h, 0)
+    set h = put16(h, 6)
+    set h = put16(h, 0)
+    set h = put32(h, 0)
+    set h = put32(h, 12288)
+    set h = put32(h, 512)
+    set h = put32(h, 0)
+    set h = put16(h, 3)
+    set h = put16(h, 0)
+    set h = put64(h, 1048576)
+    set h = put64(h, 4096)
+    set h = put64(h, 1048576)
+    set h = put64(h, 4096)
+    set h = put32(h, 0)
+    set h = put32(h, 16)
+    set h = put32(h, 0)
+    set h = put32(h, 0)
+    var impva = 4096 + OFF_DESC
+    set h = put32(h, impva)
+    set h = put32(h, 40)
+    var hend = 328
+    while len(h) < hend
+        set h = h + [0]
+
+    set h = h + [46, 116, 101, 120, 116]
+    set h = h + [0, 0, 0]
+    set h = put32(h, SECT_SIZE)
+    set h = put32(h, 4096)
+    set h = put32(h, SECT_SIZE)
+    set h = put32(h, 512)
+    set h = put32(h, 0)
+    set h = put32(h, 0)
+    set h = put16(h, 0)
+    set h = put16(h, 0)
+    set h = put32(h, 1610612768)
+
+    set h = padto(h, 512)
+    set h = h + sec
+    return h
+
+
+export build
+
+
+# 组装并落盘，返回写出的字节数。
+def write_exe(path) -> int
+    var img = build()
+    if len(img) == 0
+        print("ImPE: 组装失败，未写文件")
+        return 0
+    filewritebytes(path, img)
+    return len(img)
+
+
+export write_exe
+
+
+# ============ 7. 能力与限制（给自测和文档对齐用）============
+
+def features() -> list
+    return ["put8/16/32/64", "patch32/64", "pe32+", "imports:GetStdHandle/WriteFile/ExitProcess", "print_int", "print_str", "exit", "frame", "locals", "add/sub/mul", "floor_div", "floor_mod", "cmp_slot/cmp_int", "je/jne/jl/jle/jg/jge/jmp", "args<=6", "call", "def", "str_at/str_len/str_copy/str_eq/print_strvar", "stack_align_selfheal", "asm_ir(impe_asm)"]
+
+
+export features
+
+
+# 明确拒绝的能力。M1 有函数和整数，还没有浮点和容器。
+def unsupported() -> list
+    return ["float", "list", "str_concat", "heap", "import", "dll", "elf64", "divzero_trap", "asm_cpuid/rdtsc/syscall/push/pop/lea", "asm_mem_imm"]
+
+
+export unsupported
+
+
+def code_capacity() -> int
+    return OFF_FMT
+
+
+export code_capacity
+
+
+def str_capacity() -> int
+    return STRMAX
+
+
+export str_capacity

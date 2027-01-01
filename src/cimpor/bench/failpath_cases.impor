@@ -1,0 +1,144 @@
+// failpath_cases.impor — CImpor 6 条失败路径用例（防回归）
+//
+// 跑法（在 Impor_Master_Files 根下）：
+//   About_Impor\Impor 5.18.0\impor\imporc.exe run CImpor\bench\failpath_cases.impor
+// 退出码 = 硬失败数（0 为全通过），接进 243 项自检时按这个数判。
+//
+// 为什么单独写一份：现有 selftest_cimpor.impor 的 15 项里，失败路径全是
+// 「返回 false / 空串」型（exists 不存在、env 不存在、setcwd 不存在），
+// 缺「必须抛异常」型。异常路径才是 CImpor 与内建真正分道的地方，必须钉住。
+//
+// 三条硬约定（踩过的坑）：
+//   1. 辅助函数不能叫 check —— 桌面 5.18.16-beta 的 C 后端里 check 是内建名。
+//   2. 注释里不写「带点的通道名」—— 削前缀那一步会把它当真实调用去解析。
+//   3. 块用无冒号缩进，与 selftest 统一；同一文件不混用大括号。
+//
+// 判定口径：每条只允许契约里写明的那几种表现，别的一律算失败。
+// 其中用例 2 和 4 允许「抛」或「返回空」二选一（真实契约待首次跑确认，
+// 两者都算安全，真正禁止的是「返回看起来有效的内容」）。
+
+import cimpor
+
+var hard = 0
+var HARD_TOTAL = 6
+
+
+def rep(name, ok, detail)
+    if ok
+        print("PASS  " + name)
+        print("      " + detail)
+        return 0
+    print("FAIL  " + name)
+    print("      " + detail)
+    return 1
+
+
+// 用例 1：写到不存在的目录，必须抛异常。
+// 这是最硬的一条：静默成功意味着落盘数据凭空消失，比抛异常严重得多。
+// 已知实测：抛 IOError，文案含「打不开文件」。
+def case1()
+    var ok = false
+    var detail = ""
+    try
+        var n = cimpor.write("_cimpor_failpath_no_dir_9z/x.txt", "abc")
+        detail = "没抛异常，返回 " + str(n) + "（静默成功，禁止）"
+    catch e
+        ok = true
+        detail = "抛出：" + str(e)
+    return rep("1 write 到不存在目录必须抛", ok, detail)
+
+
+// 用例 2：读不存在的文件。允许抛，或返回空串；禁止返回非空内容。
+def case2()
+    var threw = false
+    var val = "<未执行>"
+    try
+        val = cimpor.read("_cimpor_failpath_absent_9z.txt")
+    catch e
+        threw = true
+        val = str(e)
+    var ok = false
+    if threw
+        ok = true
+    if threw == false and val == ""
+        ok = true
+    var detail = "抛=" + str(threw) + " 值=[" + val + "]"
+    return rep("2 read 不存在文件只能抛或返回空串", ok, detail)
+
+
+// 用例 3：判存在对不存在的路径必须返回 false，且不许抛。
+// 判存在是最常被调用的入口，抛异常会让调用方被迫在纯判断上加 try。
+def case3()
+    var threw = false
+    var got = true
+    try
+        got = cimpor.exists("_cimpor_failpath_absent_9z.txt")
+    catch e
+        threw = true
+    var ok = false
+    if threw == false and got == false
+        ok = true
+    var detail = "抛=" + str(threw) + " 返回=" + str(got)
+    return rep("3 exists 不存在必须返回 false 且不抛", ok, detail)
+
+
+// 用例 4：列目录对不存在的目录。允许抛，或返回空列表；禁止返回非空。
+def case4()
+    var threw = false
+    var cnt = -1
+    try
+        cnt = len(cimpor.dirs("_cimpor_failpath_absent_dir_9z"))
+    catch e
+        threw = true
+    var ok = false
+    if threw
+        ok = true
+    if threw == false and cnt == 0
+        ok = true
+    var detail = "抛=" + str(threw) + " 项数=" + str(cnt)
+    return rep("4 dirs 不存在目录只能抛或返回空列表", ok, detail)
+
+
+// 用例 5：取不存在的环境变量必须返回空串，且不许抛。
+def case5()
+    var threw = false
+    var val = "<未执行>"
+    try
+        val = cimpor.env("CIMPOR_FAILPATH_NO_SUCH_VAR_9Z")
+    catch e
+        threw = true
+        val = str(e)
+    var ok = false
+    if threw == false and val == ""
+        ok = true
+    var detail = "抛=" + str(threw) + " 值=[" + val + "]"
+    return rep("5 env 不存在变量返回空串且不抛", ok, detail)
+
+
+// 用例 6：执行失败命令，返回码必须非 0，且不许崩。
+// 这条防的是「失败被吞成成功」——数据库落盘前的目录检查就压在这上面。
+def case6()
+    var threw = false
+    var rc = 0
+    try
+        rc = cimpor.system("exit 7")
+    catch e
+        threw = true
+        rc = -1
+    var ok = false
+    if threw == false and rc != 0
+        ok = true
+    var detail = "抛=" + str(threw) + " 返回码=" + str(rc)
+    return rep("6 system 失败命令返回非 0", ok, detail)
+
+
+set hard = hard + case1()
+set hard = hard + case2()
+set hard = hard + case3()
+set hard = hard + case4()
+set hard = hard + case5()
+set hard = hard + case6()
+
+print("")
+print("失败路径硬判定  通过 " + str(HARD_TOTAL - hard) + " / " + str(HARD_TOTAL) + "    失败 " + str(hard))
+exit(hard)

@@ -1,0 +1,5 @@
+// 英文包入口："lastwater" -> 涨潮线
+// 用法：import lastwater    或    use(lastwater)
+import launcher as lch
+
+lch.play_game("lastwater")

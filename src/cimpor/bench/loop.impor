@@ -1,0 +1,10 @@
+// 整数循环基准：CImpor 原生 vs IR 解释器 vs CPython
+// 跑法见同目录 README
+import cimpor
+
+var s = 0
+var i = 0
+while i < 80000000
+    set s = s + i
+    set i = i + 1
+print(s)

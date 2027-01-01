@@ -1,0 +1,29 @@
+// ImporNet/examples/hello.impor —— 最小可跑示例
+//   cd ImporNet && impor run examples\hello.impor
+// 然后浏览器开 http://127.0.0.1:8081/
+
+import std.httpd as web
+import std.time as tm
+import srv
+
+def index(req) {
+    return web.html(200, "<h1>ImporNet 0.1.0</h1><p>" + to_str(tm.ms()) + "</p>")
+}
+
+def api_time(req) {
+    return srv.ok_json({"now_ms": tm.ms()})
+}
+
+def main() {
+    var a = srv.app()
+    srv.get(a, "/", index)
+    srv.get(a, "/api/time", api_time)
+    srv.logging(a)
+    srv.mw_add(a, srv.recover())
+    print("示例服务：http://127.0.0.1:8081/")
+    var port = srv.start(a, "127.0.0.1", 8081, 2)
+    print("端口 " + to_str(port))
+    return 0
+}
+
+main()

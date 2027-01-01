@@ -1,0 +1,37 @@
+# demo_cimpor.impor — CImpor 最小可用样例
+#
+# 跑法（两条链路都要过，在 Impor_Master_Files 根下）：
+#   About_Impor\Impor 5.18.0\impor\imporc.exe run CImpor\demo_cimpor.impor
+#   cd "About_Impor\Impor 5.18.0"; python -m impor run ..\..\CImpor\demo_cimpor.impor
+#
+# 这里刻意把 9 个通道全用一遍，并给出可肉眼核对的输出。
+
+import cimpor
+
+print("CImpor 已接管，下面是直通系统底层的读数")
+
+print("工作目录：")
+print(cimpor.getcwd())
+
+cimpor.write("_cimpor_demo.txt", "written through CImpor")
+print("写盘后再读回：")
+print(cimpor.read("_cimpor_demo.txt"))
+print("文件存在：")
+print(cimpor.exists("_cimpor_demo.txt"))
+
+print("目录项个数（>=2 说明列表通道已通）：")
+print(len(cimpor.dirs(".")))
+
+print("PATH 长度（>0 说明环境变量通道已通）：")
+print(len(cimpor.env("PATH")))
+
+print("系统命令退出码（exit 0 成功即 0）：")
+print(cimpor.system("exit 0"))
+
+var s = 0
+var i = 0
+while i < 2000000
+    set s = s + i * 2
+    set i = i + 1
+print("200 万次整数循环结果：")
+print(s)

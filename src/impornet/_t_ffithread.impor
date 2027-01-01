@@ -1,0 +1,50 @@
+// 探针：ffi_call 在多线程下安不安全（不涉网，只调 kernel32 的 GetTickCount）
+import std.thread as thr
+
+var g_rounds = 20000
+var g_lib = 0
+
+def hammer()
+    return 0
+
+def main() {
+    print("加载 kernel32")
+    set g_lib = ffi_open("kernel32.dll")
+    if g_lib == 0 {
+        print("  ffi_open 失败")
+        return 1
+    }
+    var j = 0
+    while j < 3 {
+        print("第 " + to_str(j + 1) + " 轮：4 线程各调 ffi_call " + to_str(g_rounds) + " 次")
+        var hs = []
+        var k = 0
+        while k < 4 {
+            set hs = arrappend(hs, thr.spawn(make_job()))
+            set k = k + 1
+        }
+        var m = 0
+        while m < len(hs) {
+            thr.join(hs[m])
+            set m = m + 1
+        }
+        print("  第 " + to_str(j + 1) + " 轮跑完，进程还活着")
+        set j = j + 1
+    }
+    print("结论：4 线程并发 ffi_call 没崩")
+    return 0
+}
+
+def make_job() {
+    def job() {
+        var i = 0
+        while i < g_rounds {
+            ffi_call(g_lib, "GetTickCount", [], "int", [])
+            set i = i + 1
+        }
+        return i
+    }
+    return job
+}
+
+main()

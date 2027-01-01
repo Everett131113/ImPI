@@ -1,0 +1,6 @@
+// t_lib.impor — 跨文件 import 探针的库侧
+
+def addone(x)
+    return x + 1
+
+var greeter = "hello"

@@ -1,0 +1,5 @@
+// 英文包入口："delta" -> 雨夜行动
+// 用法：import delta    或    use(delta)
+import launcher as lch
+
+lch.play_game("delta")

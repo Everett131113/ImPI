@@ -1,0 +1,53 @@
+// tests\_perf_ipart.impor —— 量「解释器语句吞吐」与「粒子池」各占多少时间
+//
+// 用途：_engine_selftest 的粒子门禁红了时，用它判断是 ipart 真退化，
+// 还是这台机器的解释器本来就这个速度（门禁量的是吞吐 × 粒子数）。
+//
+// 运行：python -m impor run tests\_perf_ipart.impor
+
+import ipart
+
+// ---------- 1. 裸语句吞吐：100 万条 k = k + 1 ----------
+var t0 = clock()
+var k = 0
+while k < 1000000
+    k = k + 1
+var bare_ms =(clock() - t0) * 1000.0
+var us_per_stmt = bare_ms * 1000.0 / 1000000.0
+print("裸语句 100 万条: " + to_str(int(bare_ms)) + " ms → " + to_str(us_per_stmt) + " µs/条")
+
+// ---------- 2. 空池 300 帧 ----------
+var empty = ipart.new_pool(600, 560)
+var t1 = clock()
+var i = 0
+while i < 300
+    ipart.update(empty, 0.016)
+    i = i + 1
+var empty_ms =(clock() - t1) * 1000.0
+print("空池 300 帧: " + to_str(int(empty_ms)) + " ms")
+
+// ---------- 3. 满池 300 帧（与引擎门禁同一路径）----------
+var pool = ipart.new_pool(600, 560)
+var w = 0
+while w < 20
+    ipart.flash(pool, 300.0, 280.0)
+    ipart.update(pool, 0.016)
+    w = w + 1
+var t2 = clock()
+var f = 0
+while f < 300
+    ipart.flash(pool, 300.0, 280.0)
+    ipart.update(pool, 0.016)
+    f = f + 1
+var full_ms =(clock() - t2) * 1000.0
+print("满池 300 帧: " + to_str(int(full_ms)) + " ms（池内 " + to_str(ipart.count(pool)) + " 个粒子）")
+
+// ---------- 4. 归因 ----------
+// 每帧 update 过一遍全表，每粒子约 10 条语句；按实测吞吐折算应有耗时
+var particles = ipart.count(pool)
+var est_ms = 300.0 * particles * 10.0 * us_per_stmt / 1000.0
+print("按吞吐折算的应有耗时: " + to_str(int(est_ms)) + " ms")
+var ratio = 1.0
+if (est_ms > 1.0)
+    ratio = full_ms / est_ms
+print("实测 / 应有 = " + to_str(ratio) + "（接近 1 说明瓶颈在解释层吞吐，明显 >1 才是 ipart 自身慢）")

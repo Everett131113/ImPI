@@ -1,0 +1,5 @@
+// 英文包入口："moba" -> 雨夜峡谷 · 三路
+// 用法：import moba    或    use(moba)
+import launcher as lch
+
+lch.play_game("moba")

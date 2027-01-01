@@ -1,0 +1,12 @@
+[project]
+name = "cimpor"
+version = "0.3.0"
+description = "执行引擎换挡：import 之后整段代码编成原生 C 产物直接跑，16 个通道落到 CRT / Win32"
+tags = ["cinterop", "native", "runtime", "fs", "env"]
+entry = "cimpor.impor"
+sandbox_default = false
+
+[module_search_paths]
+paths = ["./", "../../Impor"]
+
+[dependencies]

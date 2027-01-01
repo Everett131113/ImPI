@@ -1,0 +1,59 @@
+== ImporDB 0.1.0-beta 自测 ==
+  PASS  open_db 返回句柄
+  PASS  库目录已创建
+  PASS  清场后 0 行
+-- 写入 --
+  PASS  put 字典行
+  PASS  put 数字行
+  PASS  put 字符串行
+  PASS  put 列表行
+  PASS  count=4
+  PASS  get 字典字段
+  PASS  get 数字
+  PASS  get 缺失回落
+  PASS  has 命中
+  PASS  has 未命中
+-- 边界 --
+  PASS  空键被拒
+  PASS  none 值被拒
+  PASS  含换行键被拒
+-- 改与删 --
+  PASS  覆盖后取到新值
+  PASS  删存在的键
+  PASS  删不存在的键返回 false
+  PASS  删后 count=3
+-- 落盘 --
+  PASS  flush 成功
+  PASS  主档存在
+  PASS  无 .tmp 数据残留
+  PASS  落了 3 行
+-- 磁盘往返 --
+  PASS  reload 后 count=3
+  PASS  数字仍是数字
+  PASS  字典字段在
+  PASS  bool 仍是 bool
+  PASS  列表长度=3
+  PASS  列表元素还原
+  PASS  第二版留了 .bak
+-- 过滤 --
+  PASS  find_eq 命中 1 行
+  PASS  find_eq 键正确
+  PASS  find_eq 查回另一行
+  PASS  find_eq 未命中为空
+  PASS  find_eq 跳过非字典行
+-- 坏档 --
+  PASS  坏行跳过好行保留
+  PASS  坏行计数=1
+  PASS  integrity 报不健康
+  PASS  坏档仍取得到好行
+-- 体检 --
+  PASS  players 体检健康
+  PASS  players 行数=4
+  PASS  players 有备份
+  PASS  drop 后 0 行
+  PASS  drop 落盘后重读 0 行
+-- 批量 --
+  PASS  put_many 写入 3 行
+  PASS  批量行磁盘可读
+== 结果 ==
+  通过 47 / 失败 0

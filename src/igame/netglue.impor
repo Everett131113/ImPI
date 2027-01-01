@@ -1,0 +1,76 @@
+// ============================================================
+// Igame 扩展库 · netglue（HTTP 通道 + 联网后端自检）
+// ------------------------------------------------------------
+// 为什么存在：Igame 的联网层（gnet / isession / inet）是纯 ws2_32 FFI 的
+// TCP 行协议，**完全没有 HTTP 能力**。跨机房间登记、排行榜上报、版本检查、
+// 公告拉取这些「不是实时对战」的需求，以前没有任何通道。
+// 这里补上，底层用的是同仓第四大库 ImporNet（不重写协议，只借它的两条客户端
+// 通道 + 后端自举）。
+//
+// 依赖：
+//   1. ImporNet 已装到 %USERPROFILE%\.impor\pkg\ImporNet
+//      （ImporNet\install_to_pkg.ps1）
+//   2. Igame\.impor\ffi_allow.json 里有 impor_bind_http.dll / impor_bind_socket.dll
+//
+// 用法：
+//   import netglue
+//   print(netglue.status())                       // http=True socket=True …
+//   var r = netglue.fetch("http://1.2.3.4:8080/rooms")
+//   var p = netglue.push("http://1.2.3.4:8080/report", {"game": "netduel"})
+// ============================================================
+
+import ImporNet as net
+
+def banner()
+    return "netglue 0.1 / ImporNet " + net.version()
+
+// 人读后端状态：缺哪一层直接说，不静默降级
+def status()
+    net.boot()
+    return net.backend_desc()
+
+// 两条通道都就绪才算健康
+def ok()
+    return net.backend_ok()
+
+// 点分 IPv4 判定（域名要走系统栈做 DNS+TLS，点分 IP 走直连不吃代理）
+def is_ip(host)
+    if len(host) == 0
+        return false
+    var i = 0
+    var dots = 0
+    while i < len(host)
+        var ch = strcut(host, i, i + 1)
+        if ch == "."
+            dots = dots + 1
+        else
+            var c = ord(ch)
+            if c < 48 or c > 57
+                return false
+        i = i + 1
+    return dots == 3
+
+// 选路：https 或域名 → 系统栈（WinHTTP）；明文点分 IP → 直连
+def route(url)
+    if strfind(url, "https://") == 0
+        return "client"
+    var u = net.url_parse(url)
+    if is_ip(u["host"])
+        return "direct"
+    return "client"
+
+// GET：返回 {ok,status,body,json,error,ms,backend}（与 ImporNet 一致）
+def fetch(url)
+    if route(url) == "direct"
+        return net.direct_get(url)
+    return net.http_get(url)
+
+// POST JSON
+def push(url, data)
+    if route(url) == "direct"
+        return net.direct_post(url, data)
+    return net.http_post(url, data)
+
+// 注意：本模块**不能**定义 version()。它调 net.version() 时会被内联解析成
+// imx_netglue_version，报 E1006「模块没有属性」。要版本号用 banner()。
+

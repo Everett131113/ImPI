@@ -1,0 +1,173 @@
+// ImporNet —— 网络能力的统一入口（第四大库）
+//
+// 版本单一来源：本目录 VERSION 文件。改版本必须三处同改 ——
+//   VERSION / impor.toml 的 version / 本文件 version() 的返回值。
+// 校验（不一致即退出码 1）：powershell -File ..\tools\BigLibCheck.ps1 -Lib impornet
+//
+// 定位：**不实现协议**。协议在语言本体里：
+//   impor/std/socket.impor   TCP 绑定包装
+//   impor/std/httpd.impor    HTTP/1.1 服务端（路由/中间件/会话/静态/分块）
+//   impor/std/http.impor     HTTP(S) 客户端（WinHTTP / curl 兜底）
+//
+// ImporNet 只负责 std 没人负责的那三件事：
+//   1. 后端自举：找到并 configure 绑定 DLL。装好的 runtime 里根本没有
+//      bindings\*.dll，所以 std.httpd 默认起不来、std.socket 默认不可用、
+//      bytelen 会静默退化成字符数 —— 这些都不报错，只是悄悄不对。
+//   2. 统一返回形状：client 一律返回 {ok,status,body,json,error,ms,backend}。
+//   3. 失败可见：拿不到后端就明确说清楚缺哪一层，不退化。
+//
+// 两个硬约束（实测踩出来的，别改回去）：
+//   A. 入口里不能写 `export backend`（模块当值 re-export）——
+//      自举编译器在 mi_attrs_cls 抛 E1002（len 需要字符串）。
+//   B. 门面函数名不能和子模块里的函数同名：内联后 `describe` 会解析成
+//      自己的 imx_ImporNet_describe，报 E1006。所以统一用 backend_* / http_* 前缀。
+//
+// 本文件与 ImporNet.impor 内容必须一致（pkg 管理器认 __pkg__，
+// `import ImporNet` 认 lib\<名>\<名>.impor）。
+
+import std.json as json
+import backend
+import client
+import srv
+import direct
+import netq
+import ws
+
+export def version() {
+    return "1.1.1"
+}
+
+// 自举后端并返回报告；等价于 backend.ensure()
+export def boot() {
+    return backend.ensure()
+}
+
+export def backend_desc() {
+    return backend.describe()
+}
+
+export def backend_ok() {
+    return backend.healthy()
+}
+
+export def backend_report() {
+    return backend.report()
+}
+
+// ——— 客户端（系统栈，impor_bind_http.dll）———
+export def http_get(url) {
+    return client.get(url)
+}
+
+export def http_post(url, data) {
+    return client.post_json(url, data)
+}
+
+// ——— 客户端（直连，零 DLL，ws2_32）———
+export def direct_get(url) {
+    return direct.get(url)
+}
+
+export def direct_post(url, data) {
+    return direct.post_json(url, data)
+}
+
+export def url_parse(url) {
+    return direct.parse_url(url)
+}
+
+export def bytes_of(s) {
+    return direct.byte_len(s)
+}
+
+// ——— 离线队列（0.2.0 起；落盘在 ImporDB，所以这是 ImporNet 的第一个库依赖）———
+// 门面函数一律 queue_ 前缀：内联后裸名会和自己撞（本文件开头的硬约束 B）。
+export def queue_open(dir) {
+    return netq.open_q(dir)
+}
+
+export def queue_put(method, url, headers, body) {
+    return netq.enqueue(method, url, headers, body)
+}
+
+export def queue_put_json(url, value) {
+    return netq.enqueue_json(url, value)
+}
+
+export def queue_list() {
+    return netq.queued()
+}
+
+export def queue_size() {
+    return netq.size()
+}
+
+export def queue_drain(limit) {
+    return netq.drain(limit)
+}
+
+// 打开队列并立刻补发一次（1.1.1 新增）：启动时想"联网就把积压发出去"用这个。
+// 不设成默认，因为库不替调用方决定什么时候联网。
+export def queue_open_auto(dir, limit) {
+    return netq.open_q_auto(dir, limit)
+}
+
+export def queue_clear() {
+    return netq.clear_all()
+}
+
+export def queue_info() {
+    return netq.info()
+}
+
+// 直发；失败就入队（不重试、不阻塞）。要重试请自己包 client.retry。
+export def http_get_q(url) {
+    var r = client.get(url)
+    if r["ok"] == false {
+        netq.enqueue("GET", url, "", "")
+    }
+    return r
+}
+
+export def http_post_q(url, data) {
+    var r = client.post_json(url, data)
+    if r["ok"] == false {
+        netq.enqueue("POST", url, "Content-Type: application/json\r\n", json.stringify(data))
+    }
+    return r
+}
+
+// ——— WebSocket（1.1.0 起；RFC 6455，自包含 ws2_32 + SHA1 + base64）———
+// 门面一律 ws_ 前缀，理由同硬约束 B：裸 send/recv/connect 会和子模块撞名。
+
+export def ws_connect(url) {
+    return ws.connect(url)
+}
+
+export def ws_send(h, text) {
+    return ws.send_text(h, text)
+}
+
+export def ws_send_bin(h, bytes) {
+    return ws.send_bin(h, bytes)
+}
+
+export def ws_recv(h) {
+    return ws.recv(h)
+}
+
+export def ws_ping(h) {
+    return ws.send_ping(h, [])
+}
+
+export def ws_close(h) {
+    return ws.close_conn(h)
+}
+
+export def ws_accept_key(key) {
+    return ws.accept_key(key)
+}
+
+export def ws_serve(host, port, workers, handler) {
+    return ws.serve(host, port, workers, handler)
+}

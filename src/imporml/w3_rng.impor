@@ -1,0 +1,16 @@
+// w3_rng.impor — 定位：同 seed 下 randf 序列是否一致；mlp 初始化是否一致
+import imporml as ai
+
+ai.set_seed(21)
+var i = 0
+while i < 6
+    print("r", ai.randf())
+    i += 1
+
+var m = ai.mlp([2, 10, 3], "tanh")
+var p = m.params()
+print("nparams", len(p))
+var k = 0
+while k < len(p)
+    print("p", k, p[k].rows, p[k].cols, p[k].data[0], p[k].data[1])
+    k += 1

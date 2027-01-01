@@ -1,0 +1,74 @@
+// ImporNet/_selftest_ws.impor —— WebSocket 客户端自测
+// 前置：python _wsserver.py 9001 已在另一个进程里跑起来
+//   impor run _selftest_ws.impor
+
+import ws
+
+var g_pass = 0
+var g_fail = 0
+
+def check(name, cond)
+    if cond
+        set g_pass = g_pass + 1
+        print("  PASS  " + name)
+    else
+        set g_fail = g_fail + 1
+        print("  FAIL  " + name)
+
+def main()
+    print("== 底层 ==")
+    print("  就绪=" + to_str(ws.init()) + " 错误=" + to_str(ws.last_error()))
+
+    print("== 握手 ==")
+    var h = ws.connect("ws://127.0.0.1:9001/echo")
+    check("握手成功", h["ok"])
+    if !h["ok"]
+        print("  原因：" + to_str(h["error"]))
+        print("== 结果 ==")
+        print("  通过 " + to_str(g_pass) + " / 失败 " + to_str(g_fail))
+        exit(1)
+
+    print("== 文本回显 ==")
+    var n = ws.send_text(h, "你好 ImporNet")
+    check("发送字节数 > 0", n > 0)
+    var m = ws.recv(h)
+    check("收到文本帧", m["op"] == 1)
+    check("文本内容一致", m["text"] == "你好 ImporNet")
+
+    print("== 二进制回显 ==")
+    ws.send_bin(h, [1, 2, 3, 255, 0, 128])
+    var mb = ws.recv(h)
+    check("收到二进制帧", mb["op"] == 2)
+    check("字节数一致", len(mb["bytes"]) == 6)
+    check("字节内容一致", mb["bytes"] == [1, 2, 3, 255, 0, 128])
+
+    print("== 长消息（16 位长度档）==")
+    var big = ""
+    var i = 0
+    while i < 300
+        set big = big + "长"
+        set i = i + 1
+    ws.send_text(h, big)
+    var ml = ws.recv(h)
+    check("长消息收到", ml["op"] == 1)
+    check("长消息长度一致", len(ml["text"]) == 300)
+    check("长消息内容一致", ml["text"] == big)
+
+    print("== ping / pong ==")
+    ws.send_text(h, "ping?")
+    var mp = ws.recv(h)
+    check("服务端 ping 后回了 pong-ok", mp["text"] == "pong-ok")
+
+    print("== close ==")
+    ws.send_close(h, 1000)
+    var mc = ws.recv(h)
+    check("收到关闭帧", mc["op"] == 8 or mc["closed"])
+    ws.close_conn(h)
+
+    print("== 结果 ==")
+    print("  通过 " + to_str(g_pass) + " / 失败 " + to_str(g_fail))
+    if g_fail > 0
+        exit(1)
+    return 0
+
+main()

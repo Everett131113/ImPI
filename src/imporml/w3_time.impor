@@ -1,0 +1,17 @@
+// w3_time.impor — 时间/环境内建双端对拍（W3-3，5.18.17）
+// 时间只比"性质"不比数值：两端单调时钟起点不同。
+
+var t0 = now_ms()
+var t1 = now_ms()
+print(t1 >= t0)
+print(now_us() > 0)
+print(now_s() > 0.0)
+print(now_us() / 1000 >= now_ms() - 2)
+sleep_ms(10)
+var t2 = now_ms()
+print(t2 - t0 >= 10)
+print(t2 - t0 < 2000)
+print(wall_s() > 1700000000.0)
+print(getenv("IMPOR_LANG"))
+print(getenv("SURELY_NOT_SET_XYZ") == nil)
+print(getenv(""))

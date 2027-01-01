@@ -1,0 +1,105 @@
+// ============================================================
+// _consumer_cimpor.impor —— ImporDB 落盘路径改走 CImpor 通道的探针
+//
+// 目的：回答「CImpor 能不能当 ImporDB 的真实消费者」。做法是把 ImporDB
+//       flush() 里那三步落盘（写 tmp → 抄 bak → 改名切换）原样搬过来，
+//       但把文件存在判定 / 读 / 写 换成 CImpor 的通道，其余一个不动，
+//       然后与 _consumer_a_builtin.impor 的输出逐行对拍。
+//
+// 跑法（在 ImporDB 目录下）：
+//   "About_Impor\Impor 5.18.0\impor\imporc.exe" run ImporDB\_consumer_cimpor.impor
+// 退出码 = 失败项数。
+//
+// 刻意保留的两处内建：建目录与改名。CImpor 只有八个文件类通道（判存在、
+// 读、写、列目录、取/设当前目录、环境变量、跑命令），没有建目录、没有改名，
+// 这两步必须继续用内建 —— 这个缺口本身就是本次要测出的事实之一。
+// ============================================================
+
+import cimpor
+
+var DIR = "_probe_cimpor"
+var F = DIR + "/players.idb"
+var TMP = F + ".tmp"
+var BAK = F + ".bak"
+
+var okn = 0
+var TOTAL = 13
+
+
+def chk(name, ok)
+    if ok
+        print("PASS  " + name)
+        return 1
+    print("FAIL  " + name)
+    return 0
+
+
+// ---------- 0. 库目录（通道里没有建目录，仍用内建）----------
+if cimpor.exists(DIR) == false
+    filemkdir(DIR)
+set okn = okn + chk("库目录就绪", cimpor.exists(DIR))
+
+// ---------- 1. 清场：主档 / tmp / bak 全部置空 ----------
+cimpor.write(F, "")
+cimpor.write(TMP, "")
+cimpor.write(BAK, "")
+set okn = okn + chk("清场后主档为 0 字节", cimpor.read(F) == "")
+
+// ---------- 2. 第一步：全量内容写临时档 ----------
+var body = strjoin(["row-a", "row-b", "row-c"], "\n")
+cimpor.write(TMP, body)
+set okn = okn + chk("tmp 长度 = body 长度", len(cimpor.read(TMP)) == len(body))
+set okn = okn + chk("tmp 读回一致", cimpor.read(TMP) == body)
+
+// ---------- 3. 第二步：把现有主档抄到 bak（此刻主档是空串）----------
+if cimpor.exists(F) == true
+    cimpor.write(BAK, cimpor.read(F))
+set okn = okn + chk("备份写入成功（空档）", cimpor.exists(BAK) == true and cimpor.read(BAK) == "")
+
+// ---------- 4. 第三步：改名切换 ----------
+var moved = false
+try
+    filemv(TMP, F)
+    moved = true
+catch err
+    moved = false
+if moved == false
+    try
+        cimpor.write(F, cimpor.read(TMP))
+        cimpor.write(TMP, "")
+        moved = true
+    catch err2
+        moved = false
+set okn = okn + chk("改名切换成功", moved)
+
+// ---------- 5. 校验落盘结果 ----------
+set okn = okn + chk("主档内容 = body", cimpor.read(F) == body)
+set okn = okn + chk("主档长度 = body 长度", len(cimpor.read(F)) == len(body))
+set okn = okn + chk("bak 仍是清场时的空串", cimpor.read(BAK) == "")
+set okn = okn + chk("tmp 已消失或已清空", cimpor.exists(TMP) == false or len(cimpor.read(TMP)) == 0)
+
+// ---------- 6. 二次落盘：验证 bak 留下的是「上一好档」----------
+var body2 = strjoin(["row-a", "row-b", "row-c", "row-d"], "\n")
+cimpor.write(TMP, body2)
+if cimpor.exists(F) == true
+    cimpor.write(BAK, cimpor.read(F))
+var moved2 = false
+try
+    filemv(TMP, F)
+    moved2 = true
+catch err3
+    moved2 = false
+if moved2 == false
+    try
+        cimpor.write(F, cimpor.read(TMP))
+        cimpor.write(TMP, "")
+        moved2 = true
+    catch err4
+        moved2 = false
+set okn = okn + chk("二次切换成功", moved2)
+set okn = okn + chk("主档变成 4 行", cimpor.read(F) == body2)
+set okn = okn + chk("bak 是上一好档（3 行那版）", cimpor.read(BAK) == body)
+
+print("")
+print("通过 " + str(okn) + " / " + str(TOTAL))
+exit(TOTAL - okn)

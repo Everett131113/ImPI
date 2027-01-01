@@ -1,0 +1,501 @@
+// ============================================================
+// Igame 核心 · isave（本地持久化，后端换成 ImporDB 第五大库）
+// ------------------------------------------------------------
+// 此前：数据落在 save/igame.ini（ini 风格 key = value），解析、备份、
+// 覆盖写全部手写；同一套逻辑在 irank / isetting / isync / std.store
+// 里又被重写了几遍。
+// 现在：落在 save/isave.idb（ImporDB 的一张表，一行一条 JSON），
+// 换存储引擎，不换 API。
+//
+// 对外 30 个函数（set_best / save_slot / keys / reset_game / ...）
+// 签名与语义一字未改，所以 30 多个游戏一行都不用动 —— 它们全部
+// 自动变成了 ImporDB 的消费者。
+//
+// 换引擎换来的四件事：
+//   1. 原子落盘：全量写 .tmp → 旧主档抄 .bak → 单次改名切换。
+//      旧版注释写着"先落 .tmp 再改名"，但 write_all 实际是 filewrite
+//      直接覆盖主档，写到一半断电就是半截存档（承诺与实现不符，已修）。
+//   2. 上一好档：每次落盘前主档自动备份，坏档可 restore_backup()。
+//   3. 坏行不致命：只有「整份解析失败」或「全是坏行」才回退 .bak，
+//      单行坏只跳过 —— 不会因为读到空表就把删掉的数据复活。
+//   4. 值原样往返：新代码可直接 put_row 存字典/列表/数字，调用方不必
+//      "读出时再转型"。旧 API 仍保持字符串语义，向前兼容。
+//
+// 旧档迁移：第一次打开时，若 save/igame.ini 存在且 isave.idb 还是空的，
+// 全量导入一次，并写标记 save/.isave_migrated。**原 ini 一字不动**，
+// 随时能对照、也能拿去给 isave_old.impor 复跑。
+//
+// 容错：ImporDB 打不开（目录只读、磁盘满等）→ ST["ready"] = false，
+// 读一律返回默认值、写返回 false，绝不把异常抛给游戏。
+//
+// 用法（与以前完全一样）：
+//     import isave
+//     isave.set_best("lastdef", 120)
+//     var b = isave.best("lastdef")
+//     isave.save_slot("lastdef", 1, {"hp": 80, "wave": 12})
+// ============================================================
+
+import ImporDB as idb
+import _isave_glue as glue
+
+var ST = { "dir": "save", "path": "save/isave.idb", "ini": "save/igame.ini", "bak": "save/isave.idb.bak", "mark": "save/.isave_migrated", "cache": none, "h": none, "t": none, "ready": false, "migrated": 0, "why": "" }
+
+// 后端状态：ready=false 说明 ImporDB 没用上，正在"无存档"降级运行
+def storage_info()
+    var t = _t()
+    var rows = 0
+    if t != none
+        rows = idb.row_count(t)
+    return { "ready": ST["ready"], "file": ST["path"], "dir": ST["dir"], "rows": rows, "migrated": ST["migrated"], "why": ST["why"] }
+
+def _ensure_dir()
+    if fileexists(ST["dir"]) == false
+        filemkdir(ST["dir"])
+    return true
+
+def _key(game, field)
+    return game + "." + field
+
+// ---------- 后端句柄 ----------
+
+// 取表句柄；首次调用时打开库、做一次性旧档迁移。失败降级，不抛异常。
+def _t()
+    if ST["t"] != none
+        return ST["t"]
+    try
+        _ensure_dir()
+        var h = idb.open_db(ST["dir"])
+        var t = idb.open_table(h, "isave")
+        ST["h"] = h
+        ST["t"] = t
+        ST["ready"] = true
+        ST["why"] = ""
+        ST["migrated"] = _migrate_ini(t)
+        return t
+    catch err
+        ST["ready"] = false
+        ST["t"] = none
+        ST["why"] = "打开 " + ST["dir"] + " 失败"
+        return none
+
+// ---------- 旧档迁移（一次性）----------
+
+def _parse_ini(path)
+    var d = { }
+    try
+        var text = fileread(path)
+        var lines = strlines(text)
+        var i = 0
+        while i < len(lines)
+            var s = trim(lines[i])
+            if len(s) > 0
+                if s[0] != "#"
+                    var p = strfind(s, "=")
+                    if p > 0
+                        var k = trim(strcut(s, 0, p))
+                        var v = trim(strcut(s, p + 1, len(s)))
+                        if len(k) > 0
+                            d[k] = v
+            i = i + 1
+    catch err
+        d = { }
+    return d
+
+def _write_mark(why, n)
+    try
+        filewrite(ST["mark"], why + " " + to_str(n) + " 项 · isave 已改用 ImporDB\n原 igame.ini 未改动，可对照。\n")
+        return true
+    catch err
+        return false
+
+// 只在「没有标记 + idb 还是空」时导一次；导完写标记，防止空表被旧数据复活
+def _migrate_ini(t)
+    if fileexists(ST["mark"]) == true
+        return 0
+    if idb.row_count(t) > 0
+        _write_mark("已有 idb 存档，跳过迁移", 0)
+        return 0
+    if fileexists(ST["ini"]) == false
+        _write_mark("没有旧档 igame.ini", 0)
+        return 0
+    var d = _parse_ini(ST["ini"])
+    var n = idb.put_many(t, d)
+    idb.flush(t)
+    _write_mark("从 igame.ini 导入", n)
+    return n
+
+// ---------- 读写全量 ----------
+
+def load_all()
+    if ST["cache"] != none
+        return ST["cache"]
+    var t = _t()
+    if t == none
+        ST["cache"] = { }
+        return ST["cache"]
+    ST["cache"] = idb.all_rows(t)
+    return ST["cache"]
+
+// 丢弃内存缓存重新读盘；存档被外部改坏时用来恢复
+def reload()
+    ST["cache"] = none
+    var t = _t()
+    if t == none
+        return { }
+    glue.db_reload(t)
+    return load_all()
+
+// 坏档修复：重读并按干净键值回写（丢弃 none 值）
+def repair()
+    var t = _t()
+    if t == none
+        return false
+    glue.db_reload(t)
+    var d = idb.all_rows(t)
+    var clean = { }
+    var ks = glue.dk(d)
+    var i = 0
+    while i < len(ks)
+        var v = d[ks[i]]
+        if v != none
+            clean[ks[i]] = to_str(v)
+        i = i + 1
+    ST["cache"] = none
+    return write_all(clean)
+
+// 备份是否可回滚（ImporDB 每次落盘自动维护 .bak）
+def _backup_main()
+    var t = _t()
+    if t == none
+        return false
+    return fileexists(idb.table_file(t) + ".bak")
+
+// 回滚：把 .idb.bak 抄回主档（与旧版"从 .bak.ini 还原"同语义）
+def restore_backup()
+    var t = _t()
+    if t == none
+        return false
+    var f = idb.table_file(t)
+    var b = f + ".bak"
+    if fileexists(b) == false
+        return false
+    try
+        filewrite(f, fileread(b))
+        ST["cache"] = none
+        glue.db_reload(t)
+        load_all()
+        return true
+    catch err
+        return false
+
+// 全量覆盖写：删多余键 + 灌入 + 一次原子落盘（旧版是直接 filewrite 覆盖）
+def write_all(d)
+    var t = _t()
+    if t == none
+        return false
+    if d == none
+        d = { }
+    // 1) 表里有、d 里没有的键：只删内存
+    var cur = idb.row_keys(t)
+    var i = 0
+    while i < len(cur)
+        if d.get(cur[i]) == none
+            idb.del_row(t, cur[i])
+        i = i + 1
+    // 2) 灌入 d：也只改内存（put_many 一次改多行）
+    idb.put_many(t, d)
+    // 3) 一次落盘：写 tmp → 旧主档抄 .bak → 改名
+    idb.flush(t)
+    ST["cache"] = idb.all_rows(t)
+    return true
+
+// ---------- 单字段读写 ----------
+
+def get_str(game, field, fb)
+    var d = load_all()
+    var k = _key(game, field)
+    var v = d.get(k)
+    if v == none
+        return fb
+    return to_str(v)
+
+def get_int(game, field, fb)
+    var v = get_str(game, field, "")
+    if len(v) == 0
+        return fb
+    try
+        return int(to_num(v))
+    catch err
+        return fb
+
+def get_float(game, field, fb)
+    var v = get_str(game, field, "")
+    if len(v) == 0
+        return fb
+    try
+        return to_num(v)
+    catch err
+        return fb
+
+def get_bool(game, field, fb)
+    var v = get_str(game, field, "")
+    if len(v) == 0
+        return fb
+    if v == "1"
+        return true
+    if v == "True"
+        return true
+    if v == "true"
+        return true
+    return false
+
+def put(game, field, val)
+    var d = load_all()
+    if ST["ready"] == false
+        return false
+    d[_key(game, field)] = to_str(val)
+    write_all(d)
+    return true
+
+def set_float(game, field, val)
+    put(game, field, to_num(val))
+    return true
+
+def set_bool(game, field, val)
+    if val == true
+        put(game, field, "1")
+    else
+        put(game, field, "0")
+    return true
+
+// ---------- 最高分 ----------
+def best(game)
+    return get_int(game, "best", 0)
+
+def set_best(game, score)
+    var b = best(game)
+    if score > b
+        put(game, "best", score)
+        return true
+    return false
+
+// ---------- 关卡解锁 ----------
+def is_unlocked(game, level)
+    return get_bool(game, "unlock_" + to_str(level), false)
+
+def unlock(game, level)
+    put(game, "unlock_" + to_str(level), "1")
+    return true
+
+// ---------- 存档槽（多档位 + 一步回滚）----------
+// 主槽 `slotN.*`；每次覆盖前把旧主槽快照到 `bakN.*`，主档丢失/损坏时自动回退。
+def _slot_base(game, slot)
+    return _key(game, "slot" + to_str(slot))
+
+def _bak_base(game, slot)
+    return _key(game, "bak" + to_str(slot))
+
+def _slot_keys(d, base)
+    var out = { }
+    var prefix = base + "."
+    var ks = glue.dk(d)
+    var i = 0
+    while i < len(ks)
+        var k = ks[i]
+        if strcut(k, 0, len(prefix)) == prefix
+            out[strcut(k, len(prefix), len(k))] = d[k]
+        i = i + 1
+    return out
+
+def save_slot(game, slot, data)
+    var d = load_all()
+    var base = _slot_base(game, slot)
+    var bbase = _bak_base(game, slot)
+    // 先把旧主槽抄进备份槽（覆盖旧备份，只保留上一好档）
+    var old = _slot_keys(d, base)
+    var bks = glue.dk(d)
+    var keep = { }
+    var bp = bbase + "."
+    var i = 0
+    while i < len(bks)
+        var k = bks[i]
+        if strcut(k, 0, len(bp)) != bp
+            keep[k] = d[k]
+        i = i + 1
+    var ok = glue.dk(old)
+    i = 0
+    while i < len(ok)
+        keep[bbase + "." + ok[i]] = old[ok[i]]
+        i = i + 1
+    // 再写入新主槽
+    var keys = glue.dk(data)
+    i = 0
+    while i < len(keys)
+        keep[base + "." + keys[i]] = to_str(data[keys[i]])
+        i = i + 1
+    write_all(keep)
+    return true
+
+def load_slot(game, slot)
+    var d = load_all()
+    var base = _slot_base(game, slot)
+    var out = _slot_keys(d, base)
+    if len(out) == 0
+        out = _slot_keys(d, _bak_base(game, slot))
+    return out
+
+def slot_exists(game, slot)
+    var d = load_all()
+    if len(_slot_keys(d, _slot_base(game, slot))) > 0
+        return true
+    if len(_slot_keys(d, _bak_base(game, slot))) > 0
+        return true
+    return false
+
+// 回滚：把上一好档（备份槽）还原回主槽；没有备份返回 false
+def restore_slot(game, slot)
+    var d = load_all()
+    var base = _slot_base(game, slot)
+    var bbase = _bak_base(game, slot)
+    var old = _slot_keys(d, bbase)
+    if len(old) == 0
+        return false
+    var keep = { }
+    var ks = glue.dk(d)
+    var bp = base + "."
+    var i = 0
+    while i < len(ks)
+        var k = ks[i]
+        if strcut(k, 0, len(bp)) != bp
+            keep[k] = d[k]
+        i = i + 1
+    var ok = glue.dk(old)
+    i = 0
+    while i < len(ok)
+        keep[base + "." + ok[i]] = old[ok[i]]
+        i = i + 1
+    write_all(keep)
+    return true
+
+def clear_slot(game, slot)
+    var d = load_all()
+    var base = _slot_base(game, slot)
+    var bbase = _bak_base(game, slot)
+    var keys = glue.dk(d)
+    var keep = { }
+    var bp = base + "."
+    var bp2 = bbase + "."
+    var i = 0
+    while i < len(keys)
+        var k = keys[i]
+        if strcut(k, 0, len(bp)) != bp
+            if strcut(k, 0, len(bp2)) != bp2
+                keep[k] = d[k]
+        i = i + 1
+    write_all(keep)
+    return true
+
+// ---------- 本地统计（最高连击 / 存活波次 / 通关用时等，只记历史最大）----------
+// field: combo / wave / time 等；写入时只在超过历史值时落盘。
+def set_max(game, field, val)
+    var cur = get_int(game, "stat_" + field, 0)
+    if val > cur
+        put(game, "stat_" + field, val)
+        return true
+    return false
+
+def stat(game, field, fb)
+    return get_int(game, "stat_" + field, fb)
+
+// ---------- 关卡进度 / 游玩记录 ----------
+// level 存「已通关到第几关」，mark_level 自动顺手解锁下一关
+def level_max(game)
+    return get_int(game, "level", 0)
+
+def mark_level(game, level)
+    var cur = level_max(game)
+    if level > cur
+        put(game, "level", level)
+        unlock(game, level + 1)
+    return true
+
+// 进一次游戏记一次：plays +1，last 写当前时间
+def touch(game)
+    put(game, "plays", get_int(game, "plays", 0) + 1)
+    put(game, "last", now())
+    return true
+
+def plays(game)
+    return get_int(game, "plays", 0)
+
+def last_played(game)
+    return get_str(game, "last", "")
+
+// 上次游玩时间（数值版，排序/比较用；没玩过返回 0.0）
+def last_num(game)
+    return get_float(game, "last", 0.0)
+
+// ---------- 查询 / 重置 ----------
+// 列出某款游戏已存的字段名（不含 game. 前缀）
+// 注意：导出名 keys 与字典方法同名。C 后端会把同模块内的取键调用劫持成
+// imx_isave_keys（E1006「字典无此方法」），所以本文件取键一律走 glue.dk()。
+def keys(game)
+    var d = load_all()
+    var out = []
+    var prefix = game + "."
+    var ks = glue.dk(d)
+    var i = 0
+    while i < len(ks)
+        var k = ks[i]
+        if strcut(k, 0, len(prefix)) == prefix
+            arrappend(out, strcut(k, len(prefix), len(k)))
+        i = i + 1
+    return out
+
+// 清掉某款游戏的全部存档（最高分 / 进度 / 解锁 / 槽位 / 榜 / 记录）
+def reset_game(game)
+    var d = load_all()
+    var keep = { }
+    var prefix = game + "."
+    var ks = glue.dk(d)
+    var i = 0
+    while i < len(ks)
+        var k = ks[i]
+        if strcut(k, 0, len(prefix)) != prefix
+            keep[k] = d[k]
+        i = i + 1
+    ST["cache"] = keep
+    write_all(keep)
+    return true
+
+export storage_info
+export load_all
+export reload
+export repair
+export restore_backup
+export get_str
+export get_int
+export get_float
+export get_bool
+export put
+export set_float
+export set_bool
+export best
+export set_best
+export is_unlocked
+export unlock
+export level_max
+export mark_level
+export touch
+export plays
+export last_played
+export last_num
+export save_slot
+export load_slot
+export slot_exists
+export restore_slot
+export clear_slot
+export set_max
+export stat
+export keys
+export reset_game

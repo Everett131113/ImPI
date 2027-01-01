@@ -1,0 +1,5 @@
+// 英文包入口："twentyfive" -> 二万五千里
+// 用法：import twentyfive    或    use(twentyfive)
+import launcher as lch
+
+lch.play_game("twentyfive")

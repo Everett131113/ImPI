@@ -1,0 +1,5 @@
+// 英文包入口："lastdef" -> 最后的防线
+// 用法：import lastdef    或    use(lastdef)
+import launcher as lch
+
+lch.play_game("lastdef")

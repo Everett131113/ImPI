@@ -1,0 +1,79 @@
+// ImporNet/_selftest_wssrv.impor —— WS 服务端自测（服务端另开进程跑 _ws_echo.impor 9002）
+//   python -m impor run _selftest_wssrv.impor
+
+import ws
+
+var g_pass = 0
+var g_fail = 0
+
+def check(name, cond) {
+    if cond {
+        set g_pass = g_pass + 1
+        print("  PASS  " + name)
+    } else {
+        set g_fail = g_fail + 1
+        print("  FAIL  " + name)
+    }
+}
+
+def main() {
+    print("== 握手（服务端是纯 Impor 的 _ws_echo.impor）==")
+    var h = ws.connect("ws://127.0.0.1:9002/chat")
+    check("握手成功", h["ok"])
+    if !h["ok"] {
+        print("  原因：" + h["error"])
+        exit(1)
+    }
+    check("客户端自算的 accept 与响应头一致", h["accept"] == ws.accept_key(h["key"]))
+
+    print("== 文本往返 ==")
+    ws.send_text(h, "你好，服务端")
+    var m = ws.recv(h)
+    check("回到文本帧", m["op"] == 1)
+    check("内容对得上", m["text"] == "回声：你好，服务端")
+
+    print("== 二进制往返 ==")
+    ws.send_bin(h, [0, 1, 254, 255, 128, 7])
+    var mb = ws.recv(h)
+    check("回到二进制帧", mb["op"] == 2)
+    check("字节原样回来", mb["bytes"] == [0, 1, 254, 255, 128, 7])
+
+    print("== 长消息（16 位长度档）==")
+    var big = ""
+    var i = 0
+    while i < 400 {
+        set big = big + "字"
+        set i = i + 1
+    }
+    ws.send_text(h, big)
+    var ml = ws.recv(h)
+    check("长消息长度对", len(ml["text"]) == len("回声：") + 400)
+    check("长消息内容对", ml["text"] == "回声：" + big)
+
+    print("== 服务端主动结束连接 ==")
+    ws.send_text(h, "bye")
+    var mc = ws.recv(h)
+    check("先收到拜拜", mc["text"] == "拜拜")
+    var m2 = ws.recv(h)
+    check("随后连接关闭", m2["closed"] or m2["op"] == 8)
+    ws.close_conn(h)
+
+    print("== 再连一条（验证 accept 循环没停）==")
+    var h2 = ws.connect("ws://127.0.0.1:9002/second")
+    check("第二次握手成功", h2["ok"])
+    if h2["ok"] {
+        ws.send_text(h2, "第二条")
+        var m3 = ws.recv(h2)
+        check("第二条也能回显", m3["text"] == "回声：第二条")
+        ws.close_conn(h2)
+    }
+
+    print("== 结果 ==")
+    print("  通过 " + to_str(g_pass) + " / 失败 " + to_str(g_fail))
+    if g_fail > 0 {
+        exit(1)
+    }
+    return 0
+}
+
+main()

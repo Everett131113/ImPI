@@ -1,0 +1,5 @@
+// 英文包入口："radio" -> 雨夜电台
+// 用法：import radio    或    use(radio)
+import launcher as lch
+
+lch.play_game("radio")

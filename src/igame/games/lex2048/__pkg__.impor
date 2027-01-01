@@ -1,0 +1,5 @@
+// 英文包入口："lex2048" -> 词法2048
+// 用法：import lex2048    或    use(lex2048)
+import launcher as lch
+
+lch.play_game("lex2048")

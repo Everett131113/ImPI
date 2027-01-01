@@ -1,0 +1,5 @@
+// 英文包入口："lexrain" -> 词法雨躲袭
+// 用法：import lexrain    或    use(lexrain)
+import launcher as lch
+
+lch.play_game("lexrain")

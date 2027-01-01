@@ -1,0 +1,84 @@
+// ImporNet/_selftest_contract.impor —— 后端一致性契约（W2 收尾）
+//
+// 为什么需要这个：ImporNet 对外只有一张 API，底下却有两条通道——
+//   client  WinHTTP（能 https，走系统栈）
+//   direct  零 DLL 直连（不吃代理，只吃明文）
+// 同一组请求两边必须给出同一份答案。一旦哪天只有一条通道被改，
+// 用户就会「换个函数名，结果不一样」，而这种错不会自己冒出来——
+// 只能靠一条一条对拍。
+//
+// 断言口径：status 相等 + body **逐字节**相等（不是长度相等，不是 contains）。
+//
+//   前置：先起服务端（另一个进程）
+//     cd ImporNet
+//     _netserver__run.exe            ← 监听 18080
+//   impor run _selftest_contract.impor
+
+import client
+import direct
+
+var g_pass = 0
+var g_fail = 0
+
+def check(name, cond) {
+    if cond {
+        set g_pass = g_pass + 1
+        print("  PASS  " + name)
+    } else {
+        set g_fail = g_fail + 1
+        print("  FAIL  " + name)
+    }
+}
+
+// 一次对拍三条：两边各自的状态码对不对、两边 body 是否逐字节相同
+def same(name, a, b, want) {
+    check(name + " client status=" + to_str(want), a["status"] == want)
+    check(name + " direct status=" + to_str(want), b["status"] == want)
+    check(name + " body 逐字节一致", a["body"] == b["body"])
+    if a["body"] != b["body"] {
+        print("    client: " + strcut(a["body"], 0, 60))
+        print("    direct: " + strcut(b["body"], 0, 60))
+    }
+}
+
+def main() {
+    var base = "http://127.0.0.1:18080"
+
+    print("== 前置：服务端在跑吗 ==")
+    var probe = direct.get(base + "/")
+    if probe["status"] != 200 {
+        print("  服务端没起：先 cd ImporNet，然后 _netserver__run.exe（监听 18080）")
+        exit(2)
+    }
+    print("  ok")
+
+    print("== GET 一致性 ==")
+    same("GET /", client.get(base + "/"), direct.get(base + "/"), 200)
+    same("GET /ok", client.get(base + "/ok"), direct.get(base + "/ok"), 200)
+    same("GET /form 查询串", client.get(base + "/form?q=hello&name=x"),
+         direct.get(base + "/form?q=hello&name=x"), 200)
+    same("GET 未注册 404", client.get(base + "/not-registered"),
+         direct.get(base + "/not-registered"), 404)
+
+    print("== POST 一致性（中文 body，验 Content-Length 按字节）==")
+    same("POST /echo 中文", client.post_json(base + "/echo", {"b": "中文"}),
+         direct.post_json(base + "/echo", {"b": "中文"}), 200)
+
+    print("== 失败口径一致性（死端口，只比语义不比文案）==")
+    var c6 = client.get("http://127.0.0.1:18099/")
+    var d6 = direct.get("http://127.0.0.1:18099/")
+    check("死端口 client status=0", c6["status"] == 0)
+    check("死端口 direct status=0", d6["status"] == 0)
+    check("死端口两边 ok 都是 false", c6["ok"] == false and d6["ok"] == false)
+    check("死端口 client 带 error", len(c6["error"]) > 0)
+    check("死端口 direct 带 error", len(d6["error"]) > 0)
+
+    print("== 结果 ==")
+    print("  通过 " + to_str(g_pass) + " / 失败 " + to_str(g_fail))
+    if g_fail > 0 {
+        exit(1)
+    }
+    return 0
+}
+
+main()

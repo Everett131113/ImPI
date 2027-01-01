@@ -1,0 +1,5 @@
+// 英文包入口："longmarch" -> 伟大的长征
+// 用法：import longmarch    或    use(longmarch)
+import launcher as lch
+
+lch.play_game("longmarch")

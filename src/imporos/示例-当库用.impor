@@ -1,0 +1,21 @@
+// 把 ImporOS 当库用的最小示例（就地用法）
+//
+// 跑法（工作目录必须是 ImporOS 根，impor.toml 把 ./src 放进了搜索路径）：
+//   py -3.11 -X utf8 -m impor run 示例-当库用.impor
+//
+// 外部项目想用 `import ImporOS`，见 外部调用示例\ 目录。
+
+import kernel
+import vfs
+import syscall
+
+var ROOT = "C:/Users/41482/Desktop/Impor_Master_Files/ImporOS/root"
+
+var K = kernel.boot(ROOT, true)
+
+print("ImporOS " + K["version"] + " 已作为库引导")
+print("当前用户     : " + K["user"] + "（" + K["role"] + "）")
+print("/etc/motd 在 : " + to_str(vfs.exists(K, "/etc/motd")))
+print("/etc/motd 内容: " + vfs.read(K, "/etc/motd"))
+print("进程表       : " + to_str(len(K["procs"])) + " 项")
+print("系统调用     : " + to_str(len(syscall.table())) + " 条")

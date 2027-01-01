@@ -1,0 +1,130 @@
+# ImporOS · kpersist（跨开机记忆层）
+# ------------------------------------------------------------
+# 内核关掉之前的最后一段 dmesg 和上一次会话的命令历史，下一次开机还在。
+# 底层是 ImporDB（第五大库）：一行 JSON 一条记录，落盘走 .tmp -> 改名。
+#
+# 降级契约（重要）：ImporDB 不可用、目录不可写、任何异常，
+#   一律 g_ready = false，内核照常引导，dmesg 只显示本次开机。
+#   记忆层失败绝不允许变成"起不来"。
+#
+# 为什么不逐条落盘：开机阶段要写几百条日志，每条一次原子写盘纯属浪费。
+#   只在 boot 结束、以及 shell 每 N 条命令时各落一次。
+#
+# 为什么 open() 不 drop 表：保留"崩溃仍然读得到上一次"。
+#   主表始终是"最近一次成功落盘的数据"，本档崩溃只丢本次，不丢上次。
+#   真正的旧档还有 .bak 兜底（ImporDB 每次 flush 前会把主档抄进 .bak）。
+
+import ImporDB as idb
+
+var g_ready = false
+var g_log_t = none
+var g_hist_t = none
+var g_prev_logs = []
+var g_prev_hist = []
+var g_since_save = 0
+var g_save_every = 5
+
+## 只保留列表末尾 n 个元素
+def tail_of(arr, n) {
+    if arr == none {
+        return []
+    }
+    if len(arr) <= n {
+        return arr
+    }
+    var start_i = len(arr) - n
+    var out = []
+    var i = start_i
+    while i < len(arr) {
+        out = arrappend(out, arr[i])
+        i = i + 1
+    }
+    return out
+}
+
+## 打开记忆层：把上一次的数据收进内存，之后本档的写入会覆盖主表
+def open(root) {
+    var ok = false
+    try {
+        var h = idb.open_db(root + "/var/imporkv")
+        var t = idb.open_table(h, "klog")
+        var ht = idb.open_table(h, "history")
+        global set g_prev_logs = tail_of(idb.get_row(t, "last", []), 400)
+        global set g_prev_hist = tail_of(idb.get_row(ht, "last", []), 60)
+        global set g_log_t = t
+        global set g_hist_t = ht
+        global set g_since_save = 0
+        global set g_ready = true
+        ok = true
+    } catch err {
+        global set g_ready = false
+        ok = false
+    }
+    return ok
+}
+
+def ready() {
+    return g_ready
+}
+
+## 上一次开机的内核日志（末尾 400 条）
+def prev_logs() {
+    return g_prev_logs
+}
+
+## 上一次会话的命令历史（末尾 60 条）
+def prev_hist() {
+    return g_prev_hist
+}
+
+## 落一次内核日志；返回 true 表示真的写下去了
+def save_logs(lines) {
+    if not g_ready {
+        return false
+    }
+    var ok = false
+    try {
+        idb.put_row(g_log_t, "last", tail_of(lines, 400))
+        idb.flush(g_log_t)
+        ok = true
+    } catch err {
+        global set g_ready = false
+        ok = false
+    }
+    return ok
+}
+
+## 落一次命令历史：内部按 g_save_every 节流，没到点就返回 false
+def save_hist(hist) {
+    if not g_ready {
+        return false
+    }
+    global set g_since_save = g_since_save + 1
+    if g_since_save < g_save_every {
+        return false
+    }
+    global set g_since_save = 0
+    return save_hist_now(hist)
+}
+
+## 无条件落一次命令历史（关机前调）
+def save_hist_now(hist) {
+    if not g_ready {
+        return false
+    }
+    var ok = false
+    try {
+        idb.put_row(g_hist_t, "last", tail_of(hist, 60))
+        idb.flush(g_hist_t)
+        ok = true
+    } catch err {
+        global set g_ready = false
+        ok = false
+    }
+    return ok
+}
+
+## 体检：返回 {ok, ready, prev_logs, prev_hist}
+def stats() {
+    return {"ok": g_ready, "ready": g_ready, "prev_logs": len(g_prev_logs), "prev_hist": len(g_prev_hist)}
+}

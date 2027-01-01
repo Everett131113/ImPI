@@ -1,0 +1,62 @@
+// selftest_cimpor.impor — CImpor 自测
+//
+// 跑法（在 Impor_Master_Files 根下）：
+//   About_Impor\Impor 5.18.0\impor\imporc.exe run CImpor\selftest_cimpor.impor
+// 退出码 = 失败项数（0 为全通过），便于接进 conformance 或 CI。
+//
+// 只测可判定的事实（返回值、往返一致、数量下界），不打印环境相关的绝对值。
+// chk 返回 1/0，累计在 okn 里；总项数写死为 TOTAL，改了用例要同步改它。
+//
+// 两个踩过的坑：
+//   1. 辅助函数不能叫 check —— 桌面 5.18.16-beta 的 C 后端里 check 是内建名，
+//      同名自定义函数会被解析成内建，报 E1006「模块没有属性 getcwd」。
+//   2. 注释里别写带点的通道名（如 cimpor 加一个点加通道名），削前缀那一步会把它
+//      当成真实调用去解析。
+
+import cimpor
+
+var okn = 0
+var TOTAL = 15
+
+
+def chk(name, ok)
+    if ok
+        print("PASS  " + name)
+        return 1
+    print("FAIL  " + name)
+    return 0
+
+
+set okn = okn + chk("getcwd 非空", len(cimpor.getcwd()) > 0)
+set okn = okn + chk("cwd 没被打成 ANSI 问号串", strfind(cimpor.getcwd(), "?") < 0)
+
+var msg = "cimpor-selftest-payload"
+var n = cimpor.write("_cimpor_selftest.txt", msg)
+set okn = okn + chk("write 返回写入字节数", n == len(msg))
+set okn = okn + chk("read 原样读回", cimpor.read("_cimpor_selftest.txt") == msg)
+set okn = okn + chk("exists 命中刚写的文件", cimpor.exists("_cimpor_selftest.txt"))
+set okn = okn + chk("exists 对不存在路径返回 false", cimpor.exists("_cimpor_no_such_file_9z.txt") == false)
+
+set okn = okn + chk("dirs 至少两项", len(cimpor.dirs(".")) >= 2)
+set okn = okn + chk("dirs 结果里含刚写的文件", arrfind(cimpor.dirs("."), "_cimpor_selftest.txt") >= 0)
+set okn = okn + chk("env PATH 非空", len(cimpor.env("PATH")) > 0)
+set okn = okn + chk("env 对不存在的变量返回空串", cimpor.env("CIMPOR_NO_SUCH_VAR_9Z") == "")
+set okn = okn + chk("csystem 成功命令返回 0", cimpor.system("exit 0") == 0)
+
+var before = cimpor.getcwd()
+set okn = okn + chk("setcwd 切回自身目录成功", cimpor.setcwd(before))
+set okn = okn + chk("setcwd 后 cwd 不变", cimpor.getcwd() == before)
+set okn = okn + chk("setcwd 对不存在目录返回 false", cimpor.setcwd("_cimpor_no_such_dir_9z") == false)
+
+var s = 0
+var i = 0
+while i < 1000000
+    set s = s + i
+    set i = i + 1
+set okn = okn + chk("100 万次累加 = 499999500000", s == 499999500000)
+
+print("")
+print("通过 " + str(okn) + " / " + str(TOTAL) + "    失败 " + str(TOTAL - okn))
+// 退出码用内建 exit：点前缀只认门面导出的 8 个通道函数，
+// 削前缀是白名单行为，不在名单里的名字会原样保留成模块属性。
+exit(TOTAL - okn)

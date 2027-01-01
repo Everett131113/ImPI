@@ -1,0 +1,13 @@
+[project]
+name = "impordb"
+version = "0.1.1-beta"
+description = "数据层：一个库一个目录，一张表一个 .idb，一行一条 JSON，原子落盘"
+tags = ["data", "storage", "json", "table"]
+entry = "ImporDB.impor"
+sandbox_default = true
+
+[module_search_paths]
+paths = ["./"]
+
+# 本库不依赖任何别的库（语言内建之外零依赖）
+[dependencies]

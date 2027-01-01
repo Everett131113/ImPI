@@ -1,0 +1,7 @@
+ircheck_impe.impor : 已生成  ircheck_impe__run.exe
+PASS  行数 48 条全部解析
+PASS  槽数 = 6（gv/gw/gx/gy/gz/gb 各一次）
+PASS  字节数 = 187（imporc 编出来也是 187）
+PASS  187 字节逐字节全等，0 处差异
+
+通过 4 / 4    失败 0

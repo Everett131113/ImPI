@@ -1,0 +1,63 @@
+# ircheck_impe.impor —— ImPE 编码器 vs imporc 编码器，逐字节对拍
+#
+# EXPECT 里的 187 个字节不是手抄的：是从 imporc 编译 _ir_probe.impor 生成的 C 里
+# 抠出来的 static const unsigned char _ab1[]，去掉末尾 4 个收尾字节（pop rdi /
+# pop rsi / pop rbx / ret，那是 imporc 保护 scratch 用的，PE 里不需要）。
+# 也就是说「同一批 asm 行，两个编码器吐同一串字节」这件事是机器验的，不是我说了算。
+#
+# 跑法（本目录内）：
+#   ..\About_Impor\Impor 5.18.0\impor.bat run ircheck_impe.impor
+# 退出码 = 失败项数。
+
+import impe
+import impe_asm
+var LINES = ["mov rax, 111", "mov rbx, rax", "add rbx, 222", "sub rbx, 11", "xor rcx, rcx", "mov gv, rbx", "mov rcx, gw", "add gx, rbx", "sub gy, rbx", "imul rsi, gz", "add rdx, gb", "imul rcx, rbx", "imul rdx, 9", "shl rcx, 3", "shr rcx, 1", "and rcx, 255", "or rcx, 16", "cmp rcx, 100", "cmp rax, [rbx]", "inc rcx", "dec rcx", "mov [rbx], rcx", "mov [rbx], 7", "mov rdx, [rbx]", "add rdx, [rbx]", "L0:", "nop", "jmp L1", "je L2", "jne L3", "jg L4", "jge L5", "jl L6", "jle L7", "L1:", "nop", "L2:", "nop", "L3:", "nop", "L4:", "nop", "L5:", "nop", "L6:", "nop", "L7:", "nop"]
+
+var EXPECT = [72, 184, 111, 0, 0, 0, 0, 0, 0, 0, 72, 137, 195, 72, 129, 195, 222, 0, 0, 0, 72, 129, 235, 11, 0, 0, 0, 72, 49, 201, 73, 137, 154, 0, 0, 0, 0, 73, 139, 138, 8, 0, 0, 0, 73, 1, 154, 16, 0, 0, 0, 73, 41, 154, 24, 0, 0, 0, 73, 15, 175, 178, 32, 0, 0, 0, 73, 3, 146, 40, 0, 0, 0, 72, 15, 175, 203, 72, 105, 210, 9, 0, 0, 0, 72, 193, 225, 3, 72, 193, 233, 1, 72, 129, 225, 255, 0, 0, 0, 72, 129, 201, 16, 0, 0, 0, 72, 129, 249, 100, 0, 0, 0, 72, 59, 3, 72, 255, 193, 72, 255, 201, 72, 137, 11, 72, 199, 3, 7, 0, 0, 0, 72, 139, 19, 72, 3, 19, 144, 233, 36, 0, 0, 0, 15, 132, 31, 0, 0, 0, 15, 133, 26, 0, 0, 0, 15, 143, 21, 0, 0, 0, 15, 141, 16, 0, 0, 0, 15, 140, 11, 0, 0, 0, 15, 142, 6, 0, 0, 0, 144, 144, 144, 144, 144, 144, 144]
+
+var okn = 0
+var TOTAL = 4
+
+
+def chk(name, ok)
+    if ok
+        print("PASS  " + name)
+        return 1
+    print("FAIL  " + name)
+    return 0
+
+
+impe.reset()
+var frame = impe_asm.asm_begin(6)
+var p0 = impe.here()
+var i = 0
+while i < len(LINES)
+    impe_asm.asm_aline(LINES[i])
+    set i = i + 1
+var p1 = impe.here()
+impe_asm.asm_end()
+var img = impe.build()
+var got = 0
+var j = 0
+var diff = 0
+var firstbad = 0 - 1
+while j < len(EXPECT)
+    var a = img[512 + p0 + j]
+    var b = EXPECT[j]
+    if a != b
+        set diff = diff + 1
+        if firstbad < 0
+            set firstbad = j
+    set j = j + 1
+set got = p1 - p0
+
+set okn = okn + chk("行数 48 条全部解析", len(LINES) == 48)
+set okn = okn + chk("槽数 = 6（gv/gw/gx/gy/gz/gb 各一次）", impe_asm.asm_slot_count() == 6)
+set okn = okn + chk("字节数 = 187（imporc 编出来也是 187）", got == 187)
+set okn = okn + chk("187 字节逐字节全等，0 处差异", diff == 0)
+
+if firstbad >= 0
+    print("  首个差异在第 " + str(firstbad) + " 字节：ImPE=" + str(img[512 + p0 + firstbad]) + "  imporc=" + str(EXPECT[firstbad]))
+print("")
+print("通过 " + str(okn) + " / " + str(TOTAL) + "    失败 " + str(TOTAL - okn))
+exit(TOTAL - okn)
