@@ -131,18 +131,20 @@ tools/submit.py                   投稿工具
 
 ## 想投自己的包
 
-看 [CONTRIBUTING.md](CONTRIBUTING.md)。最短的路径：
+**贴上来就算发布**，和 PyPI 一样：
 
-1. fork 这个仓库
-2. `python tools/submit.py <你的包目录> --repo <clone 下来的目录>`
-3. 开 PR
+1. [开一个投包 Issue](../../issues/new/choose)，把 `包名-版本.zip` 拖进去，填四栏
+2. 发出去这个 Issue，GitHub Actions 会自动跑校验：越界文件、`impor.toml` 字段、包名版本一致性、包自检、版本是否已存在、确定性重打包、生成 `src/` 镜像
+3. 通过就直接进主干——几秒后 `impor install 你的包名` 就能装，网页上立刻出现
 
-不想碰 git 也行，[开一个投包 Issue](../../issues/new/choose)，把 zip 拖进去——但要记得同时贴出代码，否则审核只能靠简介猜。
+没有人工排队。第一次投稿的人会先走一次 PR 让我看一眼作者，之后再投就是直发——这是 PyPI 的账号信任模型，不是不设防：ImPI 目前没有恶意代码扫描和事后封禁能力，所以陌生人的第一份代码先确认一次。
+
+会 git 的话也可以走本地路径：`python tools/submit.py <你的包目录> --repo <clone 下来的目录>`，然后开 PR。
 
 `submit.py` 会顺手把源码展开到 `src/<包名>/`，所以 PR 里审核者看到的是一行行代码，不是一个打不开的 zip。
 
 ## 规则
 
-装上就能在任何目录 `import`，等于在别人电脑上执行代码。所以每个包都会过审：入口能 import、没有干坏事的代码、版本号合规、`description` 写清楚是干什么的。
+装上就能在任何目录 `import`，等于在别人电脑上执行代码。所以每个包都过自动校验：入口能 import、越界文件为零、版本号不重复、`description` 写清楚是干什么的。发现恶意包会被整包下架并封禁作者。
 
 MIT License
