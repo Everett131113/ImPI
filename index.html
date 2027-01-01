@@ -125,6 +125,17 @@ section.band{padding:26px 0 4px}
 .mcard .mtitle{font-size:12px; color:#57606a; margin:0 0 10px}
 .mcard canvas{width:100%; height:auto; display:block; border:1px solid #d0d7de; border-radius:6px}
 .mbtns{display:flex; gap:8px; justify-content:flex-end; margin-top:12px}
+.mtop{display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px}
+.mtop .mtitle{margin:0}
+.tkrow{display:flex; gap:6px}
+.tk{font-size:12px; padding:4px 12px; border:1px solid #d0d7de; background:#fff; color:#57606a; border-radius:999px; cursor:pointer}
+.tk.on{background:#0b5fa5; border-color:#0b5fa5; color:#fff}
+.mcard.dark{background:#161b22; border:1px solid #30363d}
+.mcard.dark .mtitle{color:#9aa4b2}
+.mcard.dark .tk{background:#21262d; border-color:#3d444d; color:#c9d1d9}
+.mcard.dark .tk.on{background:#2f81f7; border-color:#2f81f7; color:#fff}
+.mcard.dark .btn.ghost{background:#21262d; border-color:#3d444d; color:#c9d1d9}
+.mcard.dark .btn{background:#2f81f7; border-color:#2f81f7; color:#fff}
 .hero-in{display:grid; grid-template-columns:1fr; gap:16px; align-items:center}
 @media(min-width:920px){.hero-in{grid-template-columns:minmax(0,1fr) 224px; gap:28px}}
 .hero-art{display:none}
@@ -413,7 +424,10 @@ impor installed</code></pre>
 
 <div class="modal" id="cardModal" hidden>
   <div class="mcard">
-    <p class="mtitle">分享卡预览 · 保存下来可直接发到群里或贴在 README 里</p>
+    <div class="mtop">
+      <p class="mtitle">分享卡预览 · 可直接发到群里或贴在 README 里</p>
+      <div class="tkrow"><button class="tk" data-t="dark">暗色</button><button class="tk" data-t="light">亮色</button></div>
+    </div>
     <div id="mSlot"></div>
     <div class="mbtns">
       <button class="btn ghost" id="mClose">关闭</button>
@@ -606,52 +620,87 @@ function wrapText(g, text, x, y, maxW, lh, maxLines){
   }
   if (line) g.fillText(line, x, y);
 }
-function drawCard(p){
+const CARD_T = {
+  dark: {bg:"#0d1117", edge:"#262d38", head:"#e6edf3", text:"#e6edf3", dim:"#a3adbb", faint:"#6e7681",
+         pill:"#3d444d", code:"#161b22", codeEdge:"#2d3440", cmd:"#e6edf3", brand:"#2f81f7"},
+  light:{bg:"#ffffff", edge:"#d0d7de", head:"#1b1f24", text:"#1b1f24", dim:"#57606a", faint:"#8b949e",
+         pill:"#d0d7de", code:"#f6f8fa", codeEdge:"#d8dee4", cmd:"#24292f", brand:"#0b5fa5"}
+};
+let cardTheme = "dark";
+
+function drawCard(p, theme){
+  const t = CARD_T[theme] || CARD_T.dark;
   const W = 880, H = 440, S = 2;
   const c = document.createElement("canvas");
   c.width = W * S; c.height = H * S;
   const g = c.getContext("2d");
   g.scale(S, S);
-  g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
-  g.strokeStyle = "#d0d7de"; g.lineWidth = 1; g.strokeRect(0.5, 0.5, W - 1, H - 1);
+  g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+  g.strokeStyle = t.edge; g.lineWidth = 1; g.strokeRect(0.5, 0.5, W - 1, H - 1);
 
-  g.fillStyle = "#0b5fa5"; g.fillRect(0, 0, W, 76);
-  g.fillStyle = "#fff"; rrPath(g, 32, 20, 36, 36, 8); g.fill();
-  g.fillStyle = "#0b5fa5";
-  g.fillRect(46, 28, 5, 20); g.fillRect(43, 28, 11, 4); g.fillRect(43, 44, 11, 4);
-
+  g.fillStyle = t.brand; rrPath(g, 40, 28, 34, 34, 8); g.fill();
   g.fillStyle = "#fff";
-  g.font = "600 22px Segoe UI,Arial,Helvetica,sans-serif";
-  g.fillText("ImPI", 82, 46);
-  const iw = g.measureText("ImPI").width;
-  g.font = "400 12px Segoe UI,Arial,Helvetica,sans-serif";
-  g.globalAlpha = 0.82;
-  g.fillText("The Impor Package Index", 82 + iw + 12, 46);
-  g.globalAlpha = 1;
+  g.fillRect(53, 36, 5, 18); g.fillRect(50, 36, 11, 4); g.fillRect(50, 52, 11, 4);
 
-  g.fillStyle = "#1b1f24";
-  g.font = "700 40px -apple-system,Segoe UI,Arial";
-  g.fillText(p.name, 32, 152);
+  g.fillStyle = t.head;
+  g.font = "700 20px Segoe UI,Arial,sans-serif";
+  g.fillText("ImPI", 84, 51);
+  const iw = g.measureText("ImPI").width;
+  g.fillStyle = t.faint;
+  g.font = "400 10px Segoe UI,Arial,sans-serif";
+  g.fillText("PACKAGE API", 84 + iw + 13, 50);
+
+  g.font = "400 11px ui-monospace,Consolas,monospace";
+  g.fillText("impi.is-a.dev", W - 40 - g.measureText("impi.is-a.dev").width, 50);
+
+  g.strokeStyle = t.edge; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(40, 84); g.lineTo(W - 40, 84); g.stroke();
+
+  g.fillStyle = t.text;
+  g.font = "700 38px Segoe UI,Arial,sans-serif";
+  g.fillText(p.name, 40, 160);
   const nw = g.measureText(p.name).width;
 
-  g.font = "600 15px -apple-system,Segoe UI,Arial";
-  const vw = g.measureText(p.version).width;
-  g.fillStyle = "#0b5fa5"; rrPath(g, 32 + nw + 14, 122, vw + 18, 26, 13); g.fill();
-  g.fillStyle = "#fff"; g.fillText(p.version, 32 + nw + 23, 140);
+  g.font = "500 13px ui-monospace,Consolas,monospace";
+  const vs = "v" + p.version;
+  const vw = g.measureText(vs).width;
+  g.strokeStyle = t.pill; g.lineWidth = 1.5;
+  rrPath(g, 40 + nw + 14, 133, vw + 20, 26, 13); g.stroke();
+  g.fillStyle = t.dim;
+  g.fillText(vs, 40 + nw + 24, 150);
 
-  g.fillStyle = "#57606a";
-  g.font = "400 17px -apple-system,Segoe UI,Arial";
-  wrapText(g, p.desc, 32, 192, W - 64, 26, 3);
+  g.fillStyle = t.dim;
+  g.font = "400 15px Segoe UI,Arial,sans-serif";
+  wrapText(g, p.desc, 40, 198, W - 80, 23, 2);
 
-  g.fillStyle = "#f6f8fa"; g.strokeStyle = "#d8dee4"; g.lineWidth = 1;
-  rrPath(g, 32, 268, W - 64, 54, 6); g.fill(); g.stroke();
-  g.fillStyle = "#24292f";
-  g.font = "400 19px ui-monospace,Consolas,monospace";
-  g.fillText("impor install " + p.name, 52, 303);
+  const meta = [["ENTRY", p.entry || "\u2014"], ["MODULE", p.module || p.name], ["SHA256", (p.sha || "").slice(0, 12)]];
+  let mx = 40;
+  for (const kv of meta){
+    g.fillStyle = t.faint;
+    g.font = "600 10px Segoe UI,Arial,sans-serif";
+    g.fillText(kv[0], mx, 266);
+    g.fillStyle = t.text;
+    g.font = "400 14px ui-monospace,Consolas,monospace";
+    g.fillText(kv[1], mx, 286);
+    mx += Math.max(g.measureText(kv[1]).width, 90) + 46;
+  }
 
-  g.fillStyle = "#8b949e";
-  g.font = "400 13px -apple-system,Segoe UI,Arial";
-  g.fillText("everett131113.github.io/ImPI  ·  Impor 的包索引  ·  " + p.cat, 32, 400);
+  g.fillStyle = t.code; g.strokeStyle = t.codeEdge; g.lineWidth = 1;
+  rrPath(g, 40, 306, W - 80, 56, 8); g.fill(); g.stroke();
+  g.fillStyle = t.faint;
+  g.font = "400 16px ui-monospace,Consolas,monospace";
+  g.fillText("$", 62, 340);
+  g.fillStyle = t.cmd;
+  g.font = "400 18px ui-monospace,Consolas,monospace";
+  g.fillText("impor install " + p.name, 86, 340);
+
+  g.fillStyle = t.faint;
+  g.font = "400 11px Segoe UI,Arial,sans-serif";
+  const foot = "ImPI \u00b7 The Impor Package Index" + (p.cat ? "  \u00b7  " + p.cat : "") +
+               (p.published ? "  \u00b7  \u66f4\u65b0 " + String(p.published).slice(0, 10) : "");
+  g.fillText(foot, 40, 404);
+  const tip = "\u4e00\u6761\u547d\u4ee4\u88c5\u8fdb\u5168\u5c40\u5e93\uff0c\u4efb\u610f\u76ee\u5f55 import";
+  g.fillText(tip, W - 40 - g.measureText(tip).width, 404);
   return c;
 }
 function introText(p){
@@ -663,10 +712,16 @@ function openCard(p){
   const m = $("#cardModal"), slot = $("#mSlot");
   if (!m || !slot) return;
   slot.innerHTML = "";
-  const c = drawCard(p);
+  const c = drawCard(p, cardTheme);
   c.style.width = "100%";
   slot.appendChild(c);
+  const mc = m.querySelector(".mcard");
+  if (mc) mc.classList.toggle("dark", cardTheme === "dark");
   m.hidden = false;
+  document.querySelectorAll("#cardModal .tk").forEach(b => {
+    b.classList.toggle("on", b.dataset.t === cardTheme);
+    b.onclick = () => { cardTheme = b.dataset.t; openCard(p); renderCardPreview(p); };
+  });
   $("#mDownload").onclick = () => downloadCard(p);
   $("#mClose").onclick = () => { m.hidden = true; };
   m.onclick = e => { if (e.target === m) m.hidden = true; };
@@ -675,7 +730,7 @@ function renderCardPreview(p){
   const slot = $("#pbody #cardPrev");
   if (!slot) return null;
   slot.innerHTML = "";
-  const c = drawCard(p);
+  const c = drawCard(p, cardTheme);
   c.style.width = "100%";
   c.style.height = "auto";
   c.style.display = "block";
@@ -685,11 +740,11 @@ function renderCardPreview(p){
   return c;
 }
 function downloadCard(p){
-  const c = drawCard(p);
+  const c = drawCard(p, cardTheme);
   c.toBlob(b => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(b);
-    a.download = "ImPI-" + p.name + "-" + p.version + ".png";
+    a.download = "ImPI-" + p.name + "-" + p.version + "-" + cardTheme + ".png";
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -830,10 +885,10 @@ window.addEventListener("hashchange", route);
   const go = () => {
     const p = PKGS.find(x => x.name === q);
     if (!p){ if (++tries < 40) setTimeout(go, 250); return; }
+    if (new URLSearchParams(location.search).get("t") === "light") cardTheme = "light";
     openProject(q);
     renderCardPreview(p);
-    if (new URLSearchParams(location.search).get("big") === "1") openCard(p);
-  };
+    if (new URLSearchParams(location.search).get("big") === "1") openCard(p);  };
   setTimeout(go, 300);
 })();
 
