@@ -117,7 +117,14 @@ section.band{padding:26px 0 4px}
 .share .ft{font-size:10.5px; color:var(--ink3); margin-top:7px}
 .sbtns{display:flex; gap:7px; margin-bottom:14px}
 .sbtns .btn{flex:1; padding:6px 8px; font-size:12px}
-.cardprev{margin-bottom:12px}
+.cardprev{margin-bottom:12px; cursor:zoom-in}
+.cardprev canvas{width:100%; height:auto; display:block; border-radius:6px; box-shadow:0 1px 2px rgba(27,31,36,.08)}
+.modal{position:fixed; inset:0; background:rgba(27,31,36,.6); display:flex; align-items:center; justify-content:center; z-index:200; padding:24px}
+.modal[hidden]{display:none}
+.mcard{background:#fff; border-radius:10px; padding:14px; box-shadow:0 8px 30px rgba(0,0,0,.3); max-width:min(940px,94vw); max-height:92vh; overflow:auto}
+.mcard .mtitle{font-size:12px; color:#57606a; margin:0 0 10px}
+.mcard canvas{width:100%; height:auto; display:block; border:1px solid #d0d7de; border-radius:6px}
+.mbtns{display:flex; gap:8px; justify-content:flex-end; margin-top:12px}
 .hero-in{display:grid; grid-template-columns:1fr; gap:16px; align-items:center}
 @media(min-width:920px){.hero-in{grid-template-columns:minmax(0,1fr) 224px; gap:28px}}
 .hero-art{display:none}
@@ -404,6 +411,17 @@ impor installed</code></pre>
 </aside>
 <div id="toast"></div>
 
+<div class="modal" id="cardModal" hidden>
+  <div class="mcard">
+    <p class="mtitle">分享卡预览 · 保存下来可直接发到群里或贴在 README 里</p>
+    <div id="mSlot"></div>
+    <div class="mbtns">
+      <button class="btn ghost" id="mClose">关闭</button>
+      <button class="btn" id="mDownload">下载 PNG</button>
+    </div>
+  </div>
+</div>
+
 <script>
 "use strict";
 
@@ -603,10 +621,13 @@ function drawCard(p){
   g.fillRect(46, 28, 5, 20); g.fillRect(43, 28, 11, 4); g.fillRect(43, 44, 11, 4);
 
   g.fillStyle = "#fff";
-  g.font = "600 22px -apple-system,Segoe UI,Arial";
+  g.font = "600 22px Segoe UI,Arial,Helvetica,sans-serif";
   g.fillText("ImPI", 82, 46);
-  g.font = "400 13px -apple-system,Segoe UI,Arial";
-  g.fillText("The Impor Package Index", 128, 46);
+  const iw = g.measureText("ImPI").width;
+  g.font = "400 12px Segoe UI,Arial,Helvetica,sans-serif";
+  g.globalAlpha = 0.82;
+  g.fillText("The Impor Package Index", 82 + iw + 12, 46);
+  g.globalAlpha = 1;
 
   g.fillStyle = "#1b1f24";
   g.font = "700 40px -apple-system,Segoe UI,Arial";
@@ -638,6 +659,18 @@ function introText(p){
     "impor install " + p.name + "\n" +
     "https://everett131113.github.io/ImPI/#" + encodeURIComponent(p.name);
 }
+function openCard(p){
+  const m = $("#cardModal"), slot = $("#mSlot");
+  if (!m || !slot) return;
+  slot.innerHTML = "";
+  const c = drawCard(p);
+  c.style.width = "100%";
+  slot.appendChild(c);
+  m.hidden = false;
+  $("#mDownload").onclick = () => downloadCard(p);
+  $("#mClose").onclick = () => { m.hidden = true; };
+  m.onclick = e => { if (e.target === m) m.hidden = true; };
+}
 function renderCardPreview(p){
   const slot = $("#pbody #cardPrev");
   if (!slot) return null;
@@ -648,6 +681,7 @@ function renderCardPreview(p){
   c.style.display = "block";
   slot.appendChild(c);
   slot.hidden = false;
+  slot.onclick = () => openCard(p);
   return c;
 }
 function downloadCard(p){
@@ -749,7 +783,7 @@ function openProject(name){
   const bi = $("#pbody #copyIntro");
   if (bi) bi.onclick = () => copyText(introText(p));
   const bs = $("#pbody #saveCard");
-  if (bs) bs.onclick = () => { renderCardPreview(p); downloadCard(p); };
+  if (bs) bs.onclick = () => openCard(p);
   document.body.style.overflow = "hidden";
   $("#mask").classList.add("on");
   $("#proj").classList.add("on");
@@ -798,6 +832,7 @@ window.addEventListener("hashchange", route);
     if (!p){ if (++tries < 40) setTimeout(go, 250); return; }
     openProject(q);
     renderCardPreview(p);
+    if (new URLSearchParams(location.search).get("big") === "1") openCard(p);
   };
   setTimeout(go, 300);
 })();
