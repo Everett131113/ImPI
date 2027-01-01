@@ -59,6 +59,24 @@ jobs:
           fi
           exit $code
 
+      # index.json 供网页用，index.txt 供 impor 原生 CLI 用（install 读它）。
+      # 投稿流程只写 index.json，这里补一步同步，否则新包装不上。
+      - name: 同步 index.txt
+        if: success() && inputs.dry_run != true
+        run: |
+          set -e
+          git config user.name  "ImPI Bot"
+          git config user.email "impi-bot@users.noreply.github.com"
+          git pull --rebase --autostash origin main || true
+          python tools/gen_index_txt.py --write
+          git add index.txt
+          if git diff --cached --quiet; then
+            echo "index.txt 已是最新"
+          else
+            git commit -m "index.txt 同步（投稿自动发布）[skip ci]"
+            git push
+          fi
+
       - name: 回帖失败说明
         if: failure()
         env:
