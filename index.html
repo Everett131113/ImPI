@@ -1,308 +1,280 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ImPI — Impor 包仓库</title>
-<meta name="description" content="Impor (I++) 的包仓库：一条命令装到全局库，任何目录都能 import。">
+<meta name="description" content="Impor 的包索引：一条命令装进全局库，任何目录都能 import。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b5fa5'/%3E%3Ctext x='16' y='23' font-size='20' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'%3EI%3C/text%3E%3C/svg%3E">
 <style>
-  :root{
-    --bg:#08090e;
-    --bg2:#0c0e15;
-    --panel:#11131c;
-    --panel2:#161925;
-    --line:#222736;
-    --line2:#2d3348;
-    --text:#e9ebf3;
-    --dim:#98a0b8;
-    --dim2:#6b7189;
-    --accent:#7d6bff;
-    --accent2:#3fa9ff;
-    --ok:#3ddc97;
-    --warn:#ffb454;
-  }
-  *{box-sizing:border-box}
-  html,body{margin:0;padding:0}
-  body{
-    background:var(--bg);
-    color:var(--text);
-    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
-    font-size:15px;
-    line-height:1.65;
-    -webkit-font-smoothing:antialiased;
-  }
-  code,.mono{font-family:"JetBrains Mono",Consolas,"SF Mono",Menlo,monospace}
-  a{color:inherit;text-decoration:none}
-  .wrap{max-width:1180px;margin:0 auto;padding:0 28px}
+:root{
+  --ink:#212529; --ink2:#57606a; --ink3:#6e7781;
+  --line:#d0d7de; --line2:#e6e9ec; --bg:#fff; --bg2:#f7f9fa; --bg3:#f6f8fa;
+  --blue:#006dad; --blue2:#0b5fa5; --blue-bg:#f0f7fb;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans SC","Microsoft YaHei",sans-serif;
+}
+a{color:var(--blue); text-decoration:none}
+a:hover{text-decoration:underline}
+code,pre{font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",Menlo,monospace}
+code{font-size:.9em; background:var(--bg3); border:1px solid var(--line2); border-radius:3px; padding:.1em .35em}
+pre{margin:0; background:var(--bg3); border:1px solid var(--line); border-radius:4px; padding:10px 12px; overflow:auto}
+pre code{background:none; border:0; padding:0; font-size:12.5px; line-height:1.6}
+.wrap{max-width:1120px; margin:0 auto; padding:0 20px}
 
-  /* ---------- hero ---------- */
-  .hero{position:relative;overflow:hidden;border-bottom:1px solid var(--line)}
-  .hero::before{
-    content:"";position:absolute;inset:-40% -10% auto -10%;height:520px;
-    background:
-      radial-gradient(560px 300px at 22% 18%, rgba(125,107,255,.30), transparent 70%),
-      radial-gradient(520px 280px at 78% 8%, rgba(63,169,255,.22), transparent 72%);
-    filter:blur(6px);pointer-events:none;
-  }
-  .hero::after{
-    content:"";position:absolute;inset:0;pointer-events:none;opacity:.35;
-    background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);
-    background-size:64px 64px;
-    -webkit-mask-image:radial-gradient(ellipse 80% 60% at 50% 0%,#000 30%,transparent 75%);
-            mask-image:radial-gradient(ellipse 80% 60% at 50% 0%,#000 30%,transparent 75%);
-  }
-  .hero .wrap{position:relative;z-index:2;padding-top:64px;padding-bottom:38px}
-  .brand{display:flex;align-items:center;gap:18px}
-  .mark{
-    width:58px;height:58px;flex:0 0 58px;border-radius:17px;
-    background:linear-gradient(145deg,#8b7bff,#3fa9ff 62%,#22d3ee);
-    display:flex;align-items:center;justify-content:center;
-    font-size:30px;font-weight:800;color:#0a0b12;
-    box-shadow:0 10px 34px -8px rgba(125,107,255,.7),inset 0 1px 0 rgba(255,255,255,.5);
-    letter-spacing:-1px;
-  }
-  h1{
-    margin:0;font-size:40px;line-height:1.1;letter-spacing:-1.4px;font-weight:800;
-    background:linear-gradient(180deg,#fff,#b9c0d8);
-    -webkit-background-clip:text;background-clip:text;color:transparent;
-  }
-  .tagline{margin:6px 0 0;color:var(--dim);font-size:15px}
-  .install{
-    margin-top:30px;display:inline-flex;align-items:center;gap:14px;
-    background:linear-gradient(180deg,rgba(23,26,38,.95),rgba(15,17,25,.95));
-    border:1px solid var(--line2);border-radius:14px;padding:13px 15px 13px 18px;
-    box-shadow:0 18px 40px -22px #000, inset 0 1px 0 rgba(255,255,255,.05);
-  }
-  .install .dollar{color:var(--accent2);font-weight:700;user-select:none}
-  .install code{font-size:14.5px;color:#dfe3f2;letter-spacing:.2px}
-  .install code .arg{color:var(--warn)}
-  .copy{
-    border:1px solid var(--line2);background:#1c2030;color:var(--dim);
-    border-radius:9px;padding:7px 13px;font-size:12.5px;cursor:pointer;
-    transition:.16s;white-space:nowrap;
-  }
-  .copy:hover{background:#252a3d;color:var(--text);border-color:#3b4361}
-  .copy.done{background:rgba(61,220,151,.14);color:var(--ok);border-color:rgba(61,220,151,.4)}
+/* 顶栏 */
+.top{background:#fff; border-bottom:1px solid var(--line2); position:sticky; top:0; z-index:30}
+.top .wrap{display:flex; align-items:center; gap:18px; height:58px}
+.logo{display:flex; align-items:center; gap:8px; color:var(--ink); text-decoration:none; flex:none}
+.logo:hover{text-decoration:none}
+.mark{width:24px; height:24px; border-radius:5px; background:var(--blue2); color:#fff; font:bold 15px/24px Arial; text-align:center}
+.logo b{font-size:16px; letter-spacing:.2px}
+.logo i{font-style:normal; color:var(--ink3); font-size:11.5px; margin-left:2px; display:none}
+@media(min-width:760px){.logo i{display:inline}}
+.tsr{flex:1; min-width:0}
+.tsr input{
+  width:100%; height:34px; padding:0 12px; font-size:13.5px; color:var(--ink);
+  background:var(--bg2); border:1px solid var(--line); border-radius:4px; outline:none;
+}
+.tsr input:focus{background:#fff; border-color:#8cc4e8; box-shadow:0 0 0 3px rgba(11,95,165,.1)}
+.links{display:flex; gap:16px; flex:none; font-size:13px}
+.links a{color:var(--ink2)}
+.links a:hover{color:var(--blue)}
 
-  .stats{margin-top:26px;display:flex;flex-wrap:wrap;gap:8px 22px;color:var(--dim2);font-size:13px}
-  .stats b{color:var(--text);font-weight:650}
-  .stats code{color:var(--dim);font-size:12.5px}
+/* 头部搜索区 */
+.hero{background:var(--bg2); border-bottom:1px solid var(--line2); padding:30px 0 26px}
+.hero h1{margin:0 0 4px; font-size:22px; font-weight:600; letter-spacing:.2px}
+.hero .sub{margin:0 0 16px; color:var(--ink2); font-size:13.5px}
+.big{display:flex; gap:8px; max-width:680px}
+.big input{
+  flex:1; min-width:0; height:40px; padding:0 14px; font-size:14px;
+  border:1px solid var(--line); border-radius:4px; outline:none; background:#fff;
+}
+.big input:focus{border-color:#8cc4e8; box-shadow:0 0 0 3px rgba(11,95,165,.1)}
+.big button{
+  height:40px; padding:0 18px; font-size:14px; font-weight:600; color:#fff;
+  background:var(--blue2); border:1px solid var(--blue2); border-radius:4px; cursor:pointer;
+}
+.big button:hover{background:#0a5490}
+.meta{margin:12px 0 0; color:var(--ink3); font-size:12.5px}
+.meta b{color:var(--ink2); font-weight:600}
+.meta code{font-size:11.5px}
 
-  /* ---------- toolbar ---------- */
-  .toolbar{position:sticky;top:0;z-index:20;background:rgba(8,9,14,.82);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
-  .toolbar .wrap{display:flex;align-items:center;gap:16px;padding-top:14px;padding-bottom:14px;flex-wrap:wrap}
-  .search{position:relative;flex:1 1 260px;min-width:220px}
-  .search svg{position:absolute;left:13px;top:50%;transform:translateY(-50%);opacity:.45}
-  .search input{
-    width:100%;background:var(--panel);border:1px solid var(--line);border-radius:11px;
-    padding:10px 13px 10px 38px;color:var(--text);font-size:14px;outline:none;transition:.16s;
-    font-family:inherit;
-  }
-  .search input:focus{border-color:#3f4a72;background:#141724;box-shadow:0 0 0 3px rgba(125,107,255,.13)}
-  .search input::placeholder{color:var(--dim2)}
-  .chips{display:flex;gap:7px;flex-wrap:wrap}
-  .chip{
-    border:1px solid var(--line);background:transparent;color:var(--dim);
-    border-radius:9px;padding:7px 13px;font-size:13px;cursor:pointer;transition:.16s;
-    font-family:inherit;white-space:nowrap;
-  }
-  .chip:hover{color:var(--text);border-color:var(--line2)}
-  .chip.on{background:linear-gradient(180deg,rgba(125,107,255,.24),rgba(125,107,255,.12));border-color:#5b4fd0;color:#cfc9ff}
+/* 两栏 */
+.two{display:grid; grid-template-columns:1fr; gap:20px; padding:24px 20px 40px; align-items:start}
+@media(min-width:900px){.two{grid-template-columns:minmax(0,1fr) 300px; gap:24px}}
+.card{background:#fff; border:1px solid var(--line2); border-radius:5px; padding:16px 18px; margin-bottom:16px}
+.card:last-child{margin-bottom:0}
+.card-head{display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:12px}
+.card-head h2{margin:0; font-size:16px; font-weight:600}
+.card h3{margin:0 0 8px; font-size:13.5px; font-weight:600}
+.card p{margin:0 0 10px; color:var(--ink2); font-size:13px; line-height:1.65}
+.card p:last-child{margin-bottom:0}
+.pill{font-size:11.5px; color:var(--ink3); background:var(--bg3); border:1px solid var(--line2); border-radius:10px; padding:1px 8px}
 
-  /* ---------- grid ---------- */
-  main{padding:30px 0 70px}
-  .count{color:var(--dim2);font-size:13px;margin:0 0 16px}
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
-  .card{
-    position:relative;background:linear-gradient(180deg,var(--panel2),var(--panel));
-    border:1px solid var(--line);border-radius:16px;padding:18px 18px 15px;
-    cursor:pointer;transition:transform .18s cubic-bezier(.2,.7,.3,1),border-color .18s,box-shadow .18s;
-    overflow:hidden;
-  }
-  .card::before{
-    content:"";position:absolute;inset:0;border-radius:16px;padding:1px;
-    background:linear-gradient(140deg,rgba(125,107,255,.55),transparent 42%,transparent 62%,rgba(63,169,255,.4));
-    -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
-    -webkit-mask-composite:xor;mask-composite:exclude;
-    opacity:0;transition:opacity .18s;pointer-events:none;
-  }
-  .card:hover{transform:translateY(-3px);box-shadow:0 22px 44px -26px #000}
-  .card:hover::before{opacity:1}
-  .card:active{transform:translateY(-1px)}
-  .card .top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
-  .name{font-family:"JetBrains Mono",Consolas,monospace;font-size:15.5px;font-weight:600;color:#fff;letter-spacing:-.2px;word-break:break-all}
-  .ver{
-    flex:0 0 auto;font-family:"JetBrains Mono",Consolas,monospace;font-size:11.5px;color:#a9b0ff;
-    background:rgba(125,107,255,.14);border:1px solid rgba(125,107,255,.28);
-    border-radius:6px;padding:2px 7px;margin-top:2px;
-  }
-  .desc{margin:9px 0 0;color:var(--dim);font-size:13.5px;line-height:1.62;min-height:44px}
-  .card .foot{display:flex;align-items:center;justify-content:space-between;margin-top:13px;padding-top:12px;border-top:1px solid var(--line);gap:10px}
-  .cat{font-size:11.5px;color:var(--dim2);display:flex;align-items:center;gap:6px}
-  .dot{width:5px;height:5px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent)}
-  .cmd{font-family:"JetBrains Mono",Consolas,monospace;font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 分类 */
+.chips{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px}
+.chip{
+  font-size:12.5px; padding:3px 10px; border-radius:12px; cursor:pointer;
+  color:var(--ink2); background:#fff; border:1px solid var(--line); user-select:none;
+}
+.chip:hover{border-color:#8cc4e8; color:var(--blue)}
+.chip.on{background:var(--blue-bg); border-color:#a8d3ec; color:var(--blue2); font-weight:600}
 
-  .empty{grid-column:1/-1;text-align:center;padding:70px 20px;color:var(--dim2)}
-  .empty b{display:block;color:var(--dim);font-size:16px;margin-bottom:6px}
+/* 表格 */
+.tbl{width:100%; border-collapse:collapse; table-layout:fixed}
+.tbl th{
+  text-align:left; font-size:11.5px; font-weight:600; color:var(--ink3);
+  text-transform:uppercase; letter-spacing:.4px;
+  padding:6px 8px; border-bottom:1px solid var(--line2);
+}
+.tbl th:first-child,.tbl td:first-child{padding-left:0}
+.tbl td{padding:9px 8px; border-bottom:1px solid var(--line2); vertical-align:top; font-size:13px}
+.tbl tr:last-child td{border-bottom:0}
+.tbl tbody tr{cursor:pointer}
+.tbl tbody tr:hover{background:var(--blue-bg)}
+.tbl .pn{font-weight:600; color:var(--blue2); word-break:break-all}
+.tbl .pv{color:var(--ink3); font-size:12px; white-space:nowrap; width:80px}
+.tbl .pd{color:var(--ink2); font-size:12.5px}
+@media(max-width:640px){
+  .tbl .pv{display:none}
+  .tbl col.c2{display:none}
+}
+.empty{color:var(--ink3); font-size:13px; padding:18px 0 6px; text-align:center}
 
-  /* ---------- drawer ---------- */
-  .mask{position:fixed;inset:0;background:rgba(4,5,9,.66);backdrop-filter:blur(3px);opacity:0;pointer-events:none;transition:.22s;z-index:40}
-  .mask.on{opacity:1;pointer-events:auto}
-  .drawer{
-    position:fixed;top:0;right:0;height:100%;width:min(560px,94vw);z-index:50;
-    background:linear-gradient(180deg,#12141d,#0b0d14);border-left:1px solid var(--line2);
-    transform:translateX(102%);transition:transform .3s cubic-bezier(.2,.75,.25,1);
-    overflow-y:auto;box-shadow:-30px 0 80px -40px #000;
-  }
-  .drawer.on{transform:none}
-  .drawer .inner{padding:26px 28px 60px}
-  .drawer .x{
-    position:sticky;top:0;display:flex;justify-content:flex-end;padding:14px 16px 0;
-    background:linear-gradient(180deg,#12141d 60%,transparent);z-index:2;
-  }
-  .x button{border:1px solid var(--line2);background:#1a1e2c;color:var(--dim);width:32px;height:32px;border-radius:9px;cursor:pointer;font-size:15px;line-height:1}
-  .x button:hover{color:#fff;border-color:#3b4361}
-  .dname{font-family:"JetBrains Mono",Consolas,monospace;font-size:24px;font-weight:700;letter-spacing:-.6px;word-break:break-all;margin:0}
-  .dmeta{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
-  .pill{font-size:11.5px;color:var(--dim);border:1px solid var(--line2);border-radius:7px;padding:3px 9px;background:#151824}
-  .pill.v{color:#a9b0ff;border-color:rgba(125,107,255,.3);background:rgba(125,107,255,.1)}
-  .ddesc{margin:18px 0 0;font-size:15px;line-height:1.75;color:#c9cee0}
-  .sec{margin-top:26px}
-  .sec h3{font-size:11.5px;text-transform:uppercase;letter-spacing:1.3px;color:var(--dim2);margin:0 0 9px;font-weight:650}
-  .box{background:#0e1019;border:1px solid var(--line);border-radius:11px;padding:12px 14px;font-family:"JetBrains Mono",Consolas,monospace;font-size:13px;color:#cfd4e6;word-break:break-all;position:relative}
-  .box.small{font-size:11px;letter-spacing:-.1px;padding:10px 12px}
-  .box.small .row{gap:8px}
-  .box .copy{padding:5px 10px;font-size:11.5px}
-  .row{display:flex;align-items:center;gap:10px;justify-content:space-between}
-  .btns{display:flex;gap:9px;flex-wrap:wrap;margin-top:24px}
-  .btn{
-    display:inline-flex;align-items:center;gap:7px;border-radius:10px;padding:10px 16px;font-size:13.5px;
-    border:1px solid var(--line2);background:#181c29;color:#d5daea;cursor:pointer;transition:.16s;font-family:inherit;
-  }
-  .btn:hover{background:#202536;border-color:#3b4361}
-  .btn.primary{background:linear-gradient(180deg,#7d6bff,#6455e6);border-color:#7d6bff;color:#fff;font-weight:600;box-shadow:0 10px 26px -14px rgba(125,107,255,.9)}
-  .btn.primary:hover{filter:brightness(1.08)}
-  .warnbox{margin-top:14px;border:1px solid rgba(255,180,84,.28);background:rgba(255,180,84,.08);border-radius:10px;padding:11px 13px;font-size:12.5px;color:#e8c48a;line-height:1.6}
+/* 按钮 */
+.btn{
+  display:inline-block; font-size:13px; font-weight:600; text-align:center;
+  padding:7px 14px; border-radius:4px; border:1px solid var(--blue2);
+  background:var(--blue2); color:#fff; cursor:pointer;
+}
+.btn:hover{background:#0a5490; text-decoration:none; color:#fff}
+.btn.ghost{background:#fff; color:var(--blue2)}
+.btn.ghost:hover{background:var(--blue-bg); color:var(--blue2)}
+.btn.block{display:block; width:100%}
 
-  .band{
-    margin:0 auto 40px;max-width:1180px;padding:0 28px;
-  }
-  .band .box{
-    position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap;
-    background:linear-gradient(120deg,rgba(125,107,255,.16),rgba(63,169,255,.10) 55%,rgba(20,23,34,.6));
-    border:1px solid var(--line2);border-radius:18px;padding:24px 26px;
-  }
-  .band .box::after{
-    content:"";position:absolute;right:-60px;top:-80px;width:260px;height:260px;border-radius:50%;
-    background:radial-gradient(circle,rgba(125,107,255,.35),transparent 70%);pointer-events:none;
-  }
-  .band h3{margin:0 0 5px;font-size:17px;font-weight:700;color:#fff}
-  .band p{margin:0;color:var(--dim);font-size:13.5px;max-width:620px}
-  .band .go{display:flex;gap:10px;flex-wrap:wrap;position:relative;z-index:1}
-  footer{border-top:1px solid var(--line);padding:26px 0 40px;color:var(--dim2);font-size:12.5px}  footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
-  footer a{color:var(--dim);border-bottom:1px solid var(--line2)}
-  footer a:hover{color:var(--text)}
+/* 侧栏小列表 */
+.list{list-style:none; margin:0; padding:0; font-size:13px}
+.list li{padding:5px 0; border-bottom:1px solid var(--line2)}
+.list li:last-child{border-bottom:0; padding-bottom:0}
+.small{font-size:12px; color:var(--ink3)}
 
-  .toast{
-    position:fixed;left:50%;bottom:34px;transform:translate(-50%,20px);opacity:0;pointer-events:none;
-    background:#1b2030;border:1px solid var(--line2);color:var(--text);padding:10px 18px;border-radius:11px;
-    font-size:13px;z-index:80;transition:.22s;box-shadow:0 16px 40px -18px #000;
-  }
-  .toast.on{opacity:1;transform:translate(-50%,0)}
+/* 页脚 */
+footer{border-top:1px solid var(--line2); background:var(--bg2); padding:22px 0 28px; color:var(--ink3); font-size:12.5px}
+footer .wrap{display:flex; flex-wrap:wrap; gap:14px; justify-content:space-between}
+footer a{color:var(--ink2)}
 
-  @media (max-width:640px){
-    .hero .wrap{padding-top:44px;padding-bottom:28px}
-    h1{font-size:31px}
-    .mark{width:48px;height:48px;flex-basis:48px;border-radius:14px;font-size:25px}
-    .install{width:100%;justify-content:space-between}
-    .install code{font-size:13px}
-    .wrap{padding:0 18px}
-    .card .desc{min-height:0}
-    .drawer .inner{padding:0 18px 50px}
-  }
+/* 详情面板 */
+#mask{position:fixed; inset:0; background:rgba(27,31,36,.42); opacity:0; pointer-events:none; transition:opacity .16s; z-index:40}
+#mask.on{opacity:1; pointer-events:auto}
+#proj{
+  position:fixed; top:0; right:0; height:100%; width:min(760px,100%); background:#fff;
+  border-left:1px solid var(--line); z-index:41; transform:translateX(102%);
+  transition:transform .2s ease; overflow:auto; overscroll-behavior:contain;
+}
+#proj.on{transform:none}
+#pclose{
+  position:sticky; top:0; float:right; margin:10px 12px 0 0;
+  width:28px; height:28px; border:1px solid var(--line); border-radius:4px;
+  background:#fff; color:var(--ink2); cursor:pointer; font-size:13px; line-height:1;
+}
+#pclose:hover{background:var(--bg3)}
+.pbody{padding:20px 24px 48px; clear:both}
+.crumb{font-size:12.5px; color:var(--ink3); margin-bottom:10px}
+.crumb a{color:var(--ink3)}
+.crumb b{color:var(--ink2); font-weight:600}
+.pbody h1{margin:0 0 6px; font-size:24px; font-weight:600; word-break:break-all; line-height:1.3}
+.pbody h1 .ver{font-size:14px; font-weight:600; color:#fff; background:var(--ink3); border-radius:10px; padding:2px 9px; vertical-align:middle; margin-left:6px}
+.sum{margin:0 0 18px; color:var(--ink2); font-size:14px}
+.pgrid{display:grid; grid-template-columns:1fr; gap:22px}
+@media(min-width:680px){.pgrid{grid-template-columns:minmax(0,1fr) 200px; gap:26px}}
+.pbody h2{font-size:14px; font-weight:600; margin:22px 0 8px; padding-bottom:5px; border-bottom:1px solid var(--line2)}
+.pbody h2:first-child{margin-top:0}
+.pbody aside h2{font-size:13px}
+.cmd{display:flex; align-items:center; gap:8px; background:var(--bg3); border:1px solid var(--line); border-radius:4px; padding:8px 10px}
+.cmd code{flex:1; min-width:0; border:0; background:none; padding:0; font-size:12.5px; overflow:auto; white-space:nowrap}
+.cmd button{
+  flex:none; font-size:12px; padding:4px 10px; border-radius:3px; cursor:pointer;
+  border:1px solid var(--line); background:#fff; color:var(--ink2);
+}
+.cmd button:hover{background:var(--blue-bg); border-color:#a8d3ec; color:var(--blue2)}
+dl.meta2{margin:0; font-size:12.5px}
+dl.meta2 dt{color:var(--ink3); font-size:11.5px; text-transform:uppercase; letter-spacing:.3px; margin-top:8px}
+dl.meta2 dt:first-child{margin-top:0}
+dl.meta2 dd{margin:2px 0 0; color:var(--ink); word-break:break-all}
+.sha{font-family:ui-monospace,Consolas,monospace; font-size:11px; line-height:1.5; color:var(--ink3)}
+
+#toast{
+  position:fixed; left:50%; bottom:28px; transform:translate(-50%,14px);
+  background:#1b1f24; color:#fff; font-size:13px; padding:9px 16px; border-radius:4px;
+  opacity:0; pointer-events:none; transition:.18s; z-index:60;
+}
+#toast.on{opacity:1; transform:translate(-50%,0)}
 </style>
 </head>
 <body>
 
-<header class="hero">
+<header class="top">
   <div class="wrap">
-    <div class="brand">
-      <div class="mark">I</div>
-      <div>
-        <h1>ImPI</h1>
-        <p class="tagline">Impor Package Index · 装进全局库，任何目录都能 <code>import</code></p>
-      </div>
-    </div>
-
-    <div class="install">
-      <div>
-        <span class="dollar">$</span>
-        <code>impor install <span class="arg">&lt;包名&gt;</span></code>
-      </div>
-      <button class="copy" data-copy="impor install ">复制</button>
-    </div>
-
-    <div class="stats">
-      <span><b id="nPkgs">—</b> 个包</span>
-      <span><b id="nCats">7</b> 个分类</span>
-      <span><b>MIT</b> 许可</span>
-      <span>源 <code id="srcHost">…</code></span>
-    </div>
+    <a class="logo" href="#" title="ImPI 首页"><span class="mark">I</span><b>ImPI</b><i>The Impor Package Index</i></a>
+    <div class="tsr"><input id="q" type="search" placeholder="搜索项目" autocomplete="off" aria-label="搜索项目"></div>
+    <nav class="links">
+      <a href="#browse">浏览</a>
+      <a href="#submit">投稿</a>
+      <a href="https://github.com/Everett131113/ImPI" target="_blank" rel="noopener">GitHub</a>
+    </nav>
   </div>
 </header>
 
-<div class="toolbar">
+<section class="hero">
   <div class="wrap">
-    <div class="search">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-      <input id="q" type="search" placeholder="搜包名，或它解决什么问题…" autocomplete="off">
+    <h1>ImPI</h1>
+    <p class="sub">Impor 的包索引 —— 你做的库，别人一条命令装上，任何目录都能 import。</p>
+    <div class="big">
+      <input id="q2" type="search" placeholder="搜索项目名，或者它解决什么问题" autocomplete="off" aria-label="搜索项目">
+      <button id="go">搜索</button>
     </div>
-    <div class="chips" id="chips"></div>
-  </div>
-</div>
-
-<main>
-  <div class="wrap">
-    <p class="count" id="count"></p>
-    <div class="grid" id="grid"></div>
-  </div>
-</main>
-
-<div class="mask" id="mask"></div>
-<aside class="drawer" id="drawer">
-  <div class="x"><button id="close" aria-label="关闭">✕</button></div>
-  <div class="inner" id="dbody"></div>
-</aside>
-
-<section class="band">
-  <div class="box">
-    <div>
-      <h3>你也有个库？</h3>
-      <p>不会 git 也行。把打好的 zip 拖进一个 Issue，我跑一遍自动校验后给你开 PR——包名对不上、缺 description、混了编译产物，都会当场说出来。</p>
-    </div>
-    <div class="go">
-      <a class="btn primary" href="https://github.com/Everett131113/ImPI/issues/new?template=submit_package.yml" target="_blank" rel="noopener">投稿一个包</a>
-      <a class="btn" href="https://github.com/Everett131113/ImPI/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">先看要求</a>
-    </div>
+    <p class="meta">
+      <b id="nP">—</b> 个项目 · <b id="nR">—</b> 个版本 · <span id="nC">7</span> 个分类 ·
+      源 <code id="srcHost">…</code>
+    </p>
   </div>
 </section>
 
+<main class="wrap two" id="browse">
+  <div>
+    <div class="card">
+      <div class="card-head">
+        <h2 id="listTitle">全部项目</h2>
+        <span class="pill" id="cnt">—</span>
+      </div>
+      <div class="chips" id="chips"></div>
+      <table class="tbl">
+        <colgroup><col><col class="c2" style="width:84px"><col></colgroup>
+        <thead><tr><th>项目</th><th>版本</th><th>说明</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p class="empty" id="empty" hidden>没有匹配的项目。换个词，或者 <a href="#submit">自己投一个</a>。</p>
+    </div>
+  </div>
+
+  <aside>
+    <div class="card">
+      <h3>ImPI 是什么</h3>
+      <p>Impor 的包仓库。谁做的库都能发上来，别人 <code>impor install</code> 一条命令装进全局库，之后在任何目录 <code>import</code> 就能用。</p>
+      <a class="btn block" href="#browse">浏览全部项目</a>
+    </div>
+
+    <div class="card">
+      <h3>装一个试试</h3>
+      <pre><code>impor install calc
+impor installed</code></pre>
+      <p class="small" style="margin-top:8px">装完在任何目录新建 <code>.impor</code> 文件，<code>import calc</code> 即可。</p>
+    </div>
+
+    <div class="card" id="submit">
+      <h3>投稿</h3>
+      <p>贴一个 Issue 就算发布：自动校验，通过就进仓库。第一次投稿会先走一次 PR。</p>
+      <a class="btn ghost block" href="https://github.com/Everett131113/ImPI/issues/new/choose" target="_blank" rel="noopener">投一个包</a>
+    </div>
+
+    <div class="card">
+      <h3>包源</h3>
+      <ul class="list">
+        <li><code>everett131113.github.io/ImPI</code></li>
+        <li><code>raw.githubusercontent.com</code></li>
+        <li><code>cdn.jsdelivr.net</code></li>
+      </ul>
+      <p class="small" style="margin-top:8px">三个源同一个内容，配置文件在 <code>~/.impor/registry.txt</code>，按顺序回退。</p>
+    </div>
+  </aside>
+</main>
+
 <footer>
   <div class="wrap">
-    <span>ImPI · Impor (I++) 的包仓库 · 由 Everett131113 维护</span>
+    <span>ImPI · Impor 的包索引 · MIT</span>
     <span>
-      <a href="https://github.com/Everett131113/ImPI" target="_blank" rel="noopener">仓库</a>
-      &nbsp;·&nbsp;
-      <a href="https://github.com/Everett131113/ImPI/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">投稿</a>
-      &nbsp;·&nbsp;
-      <a href="https://github.com/Everett131113/ImPI/tree/main/src" target="_blank" rel="noopener">源码</a>
+      <a href="https://github.com/Everett131113/ImPI" target="_blank" rel="noopener">仓库</a> ·
+      <a href="https://github.com/Everett131113/ImPI/tree/main/src" target="_blank" rel="noopener">源码镜像</a> ·
+      <a href="https://github.com/Everett131113/ImPI/issues/new/choose" target="_blank" rel="noopener">投稿</a>
     </span>
   </div>
 </footer>
 
-<div class="toast" id="toast"></div>
+<div id="mask"></div>
+<aside id="proj" role="dialog" aria-modal="true" aria-label="项目详情">
+  <button id="pclose" aria-label="关闭">✕</button>
+  <div class="pbody" id="pbody"></div>
+</aside>
+<div id="toast"></div>
 
 <script>
+"use strict";
+
 const CATS = {
   "服务器与后端": ["impor_httpd","impor_httpbin","impor_binhttp","impor_registry","impor_supervise"],
   "页面与交互": ["impor_browser_dom","impor_wasm_dom","impor_frontend","impor_todo","impor_ui"],
@@ -331,9 +303,9 @@ function toast(msg){
   t._h = setTimeout(() => t.classList.remove("on"), 1600);
 }
 function copyText(text){
-  const ok = () => toast("已复制：" + text);
+  const ok = () => toast("已复制 " + text);
   if (navigator.clipboard && navigator.clipboard.writeText){
-    navigator.clipboard.writeText(text).then(ok).catch(() => fallback());
+    navigator.clipboard.writeText(text).then(ok).catch(fallback);
   } else fallback();
   function fallback(){
     const ta = document.createElement("textarea");
@@ -350,10 +322,11 @@ function norm(data){
   for (const [name, vers] of Object.entries(pk)){
     const vs = Object.keys(vers || {});
     if (!vs.length) continue;
+    const nVer = vs.length;
     const v = vs.sort().pop();
     const m = vers[v] || {};
     out.push({
-      name, version: v,
+      name, version: v, nVer,
       desc: m.description || "（作者没写说明）",
       entry: m.entry || (name + ".impor"),
       sha: m.sha256 || "",
@@ -366,116 +339,137 @@ function norm(data){
 }
 
 function renderChips(){
-  const cats = ["全部", ...Object.keys(CATS), "其他"].filter((c,i,a) => a.indexOf(c) === i);
-  const present = new Set(PKGS.map(p => p.cat));
-  const shown = cats.filter(c => c === "全部" || present.has(c));
-  $("#chips").innerHTML = shown.map(c =>
-    '<button class="chip' + (c === curCat ? " on" : "") + '" data-cat="' + esc(c) + '">' + esc(c) + "</button>"
-  ).join("");
-}
-
-function filtered(){
-  const q = curQ.trim().toLowerCase();
-  return PKGS.filter(p => {
-    if (curCat !== "全部" && p.cat !== curCat) return false;
-    if (!q) return true;
-    return (p.name + " " + p.desc + " " + p.cat).toLowerCase().includes(q);
+  const cats = ["全部", ...Object.keys(CATS)];
+  $("#chips").innerHTML = cats.map(c => {
+    const n = c === "全部" ? PKGS.length : PKGS.filter(p => p.cat === c).length;
+    if (!n && c !== "全部") return "";
+    return '<span class="chip' + (c === curCat ? " on" : "") + '" data-c="' + esc(c) + '">' +
+           esc(c) + " " + n + "</span>";
+  }).join("");
+  $("#chips").querySelectorAll(".chip").forEach(el => {
+    el.onclick = () => { curCat = el.dataset.c; renderChips(); renderRows(); };
   });
 }
 
-function renderGrid(){
-  const list = filtered();
-  $("#count").textContent = curQ || curCat !== "全部"
-    ? "筛出 " + list.length + " 个（共 " + PKGS.length + " 个）"
-    : "共 " + PKGS.length + " 个包，点卡片看详情";
-
-  if (!list.length){
-    $("#grid").innerHTML = '<div class="empty"><b>没有匹配的包</b>换个词，或者点「全部」看完整列表</div>';
-    return;
-  }
-  $("#grid").innerHTML = list.map(p =>
-    '<article class="card" data-name="' + esc(p.name) + '">' +
-      '<div class="top"><span class="name">' + esc(p.name) + '</span><span class="ver">' + esc(p.version) + "</span></div>" +
-      '<p class="desc">' + esc(p.desc) + "</p>" +
-      '<div class="foot"><span class="cat"><i class="dot"></i>' + esc(p.cat) + "</span>" +
-      '<span class="cmd">impor install ' + esc(p.name) + "</span></div>" +
-    "</article>"
+function renderRows(){
+  const q = curQ.trim().toLowerCase();
+  const list = PKGS.filter(p =>
+    (curCat === "全部" || p.cat === curCat) &&
+    (!q || p.name.toLowerCase().includes(q) || p.desc.toLowerCase().includes(q) || p.cat.toLowerCase().includes(q))
+  );
+  $("#rows").innerHTML = list.map(p =>
+    '<tr data-n="' + esc(p.name) + '">' +
+      '<td class="pn">' + esc(p.name) + "</td>" +
+      '<td class="pv">' + esc(p.version) + "</td>" +
+      '<td class="pd">' + esc(p.desc) + "</td>" +
+    "</tr>"
   ).join("");
+  $("#rows").querySelectorAll("tr").forEach(tr => {
+    tr.onclick = () => { location.hash = tr.dataset.n; };
+  });
+  $("#cnt").textContent = list.length + " / " + PKGS.length;
+  $("#listTitle").textContent = q ? '“' + curQ.trim() + '” 的结果' : (curCat === "全部" ? "全部项目" : curCat);
+  $("#empty").hidden = list.length > 0;
 }
 
-function openDrawer(name){
+function openProject(name){
   const p = PKGS.find(x => x.name === name);
-  if (!p) return;
+  if (!p) { closeProject(); return; }
   const srcUrl = SRC + "/tree/main/src/" + encodeURIComponent(p.name);
-  $("#dbody").innerHTML =
-    '<h2 class="dname">' + esc(p.name) + "</h2>" +
-    '<div class="dmeta"><span class="pill v">v' + esc(p.version) + '</span><span class="pill">' + esc(p.cat) + "</span>" +
-    '<span class="pill">entry: ' + esc(p.entry) + "</span></div>" +
-    '<p class="ddesc">' + esc(p.desc) + "</p>" +
+  const zipUrl = p.url
+    ? (location.protocol === "file:" ? p.url : p.url)
+    : "";
+  $("#pbody").innerHTML =
+    '<div class="crumb"><a href="#" data-x="close">ImPI</a> / 项目 / <b>' + esc(p.name) + "</b></div>" +
+    '<h1>' + esc(p.name) + '<span class="ver">' + esc(p.version) + "</span></h1>" +
+    '<p class="sum">' + esc(p.desc) + "</p>" +
+    '<div class="pgrid"><div>' +
+      "<h2>安装</h2>" +
+      '<div class="cmd"><code>impor install ' + esc(p.name) + '</code><button data-copy="impor install ' + esc(p.name) + '">复制</button></div>' +
+      "<h2>用法</h2>" +
+      "<pre><code>import " + esc(p.name) + "\n\n" +
+        "// 装到全局库之后，任何目录都能这样用\n" +
+        "// 具体 API 见源码里的 README.md</code></pre>" +
+      "<h2>模块入口</h2>" +
+      "<p><code>" + esc(p.entry) + "</code></p>" +
+      "<h2>源码</h2>" +
+      '<p>仓库里的 <code>src/' + esc(p.name) + "/</code> 与 zip 里的文件逐字节一致，网页上能直接读，不用解压。</p>" +
+      '<a class="btn ghost" href="' + srcUrl + '" target="_blank" rel="noopener">在 GitHub 看源码</a>' +
+    "</div><aside>" +
+      "<h2>项目链接</h2>" +
+      '<ul class="list">' +
+        '<li><a href="' + srcUrl + '" target="_blank" rel="noopener">源码镜像</a></li>' +
+        (zipUrl ? '<li><a href="' + zipUrl + '" download>下载 zip</a></li>' : "") +
+        '<li><a href="' + SRC + '" target="_blank" rel="noopener">仓库主页</a></li>' +
+      "</ul>" +
+      "<h2>元数据</h2>" +
+      '<dl class="meta2">' +
+        "<dt>版本</dt><dd>" + esc(p.version) + (p.nVer > 1 ? "（共 " + p.nVer + " 个）" : "") + "</dd>" +
+        "<dt>分类</dt><dd>" + esc(p.cat) + "</dd>" +
+        "<dt>入口</dt><dd>" + esc(p.entry) + "</dd>" +
+        "<dt>sha256</dt><dd class=\"sha\">" + esc(p.sha || "—") + "</dd>" +
+      "</dl>" +
+    "</aside></div>";
 
-    '<div class="sec"><h3>安装</h3>' +
-      '<div class="box row"><span>impor install ' + esc(p.name) + "</span>" +
-      '<button class="copy" data-copy="impor install ' + esc(p.name) + '">复制</button></div>' +
-    "</div>" +
-
-    '<div class="sec"><h3>在代码里用</h3>' +
-      '<div class="box">import ' + esc(p.name) + "</div>" +
-    "</div>" +
-
-    '<div class="sec"><h3>归档 sha256</h3>' +
-      '<div class="box small row"><span>' + esc(p.sha) + "</span>" +
-      '<button class="copy" data-copy="' + esc(p.sha) + '">复制</button></div>' +
-    "</div>" +
-
-    '<div class="btns">' +
-      '<a class="btn primary" href="' + srcUrl + '" target="_blank" rel="noopener">看源码</a>' +
-      (p.url ? '<a class="btn" href="' + esc(p.url) + '" download>下载 zip</a>' : "") +
-      '<button class="btn" data-copy="impor install ' + esc(p.name) + '">复制安装命令</button>' +
-    "</div>" +
-
-    '<div class="warnbox">装上之后，这个包就能在任何目录被 <code>import</code>——等于在你的机器上执行它的代码。用之前先看 src/ 里的源码。</div>';
-
-  $("#mask").classList.add("on");
-  $("#drawer").classList.add("on");
+  $("#pbody").querySelectorAll("[data-copy]").forEach(b => {
+    b.onclick = () => copyText(b.dataset.copy);
+  });
+  $("#pbody").querySelectorAll('[data-x="close"]').forEach(a => {
+    a.onclick = e => { e.preventDefault(); closeProject(); };
+  });
   document.body.style.overflow = "hidden";
-  if (history.replaceState) history.replaceState(null, "", "#" + encodeURIComponent(p.name));
+  $("#mask").classList.add("on");
+  $("#proj").classList.add("on");
+  $("#proj").scrollTop = 0;
 }
-function closeDrawer(){
+function closeProject(){
   $("#mask").classList.remove("on");
-  $("#drawer").classList.remove("on");
+  $("#proj").classList.remove("on");
   document.body.style.overflow = "";
-  if (history.replaceState) history.replaceState(null, "", location.pathname + location.search);
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+}
+$("#mask").onclick = closeProject;
+$("#pclose").onclick = closeProject;
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") closeProject();
+  if (e.key === "/" && document.activeElement.tagName !== "INPUT"){ e.preventDefault(); $("#q").focus(); }
+});
+
+function syncSearch(from, to){
+  to.value = from.value;
+  curQ = from.value;
+  renderRows();
+}
+$("#q").addEventListener("input", e => syncSearch(e.target, $("#q2")));
+$("#q2").addEventListener("input", e => syncSearch(e.target, $("#q")));
+$("#go").onclick = () => {
+  curQ = $("#q2").value;
+  renderRows();
+  document.getElementById("browse").scrollIntoView({behavior:"smooth", block:"start"});
+};
+
+function route(){
+  const h = decodeURIComponent((location.hash || "").replace(/^#/, ""));
+  if (h && h !== "browse" && h !== "submit") openProject(h);
+  else if (!h) closeProject();
+}
+window.addEventListener("hashchange", route);
+
+function stamp(){
+  const n = PKGS.length;
+  const r = PKGS.reduce((s, p) => s + p.nVer, 0);
+  $("#nP").textContent = n;
+  $("#nR").textContent = r;
+  $("#nC").textContent = new Set(PKGS.map(p => p.cat)).size;
+  const host = location.protocol === "file:"
+    ? "本地文件（离线预览）"
+    : (location.host || "—");
+  const el = $("#srcHost");
+  el.textContent = host;
+  if (host.length > 30) el.title = host;
 }
 
-document.addEventListener("click", e => {
-  const cp = e.target.closest("[data-copy]");
-  if (cp){
-    copyText(cp.getAttribute("data-copy"));
-    cp.classList.add("done");
-    setTimeout(() => cp.classList.remove("done"), 1200);
-    return;
-  }
-  const chip = e.target.closest(".chip");
-  if (chip){ curCat = chip.dataset.cat; renderChips(); renderGrid(); return; }
-  const card = e.target.closest(".card");
-  if (card){ openDrawer(card.dataset.name); return; }
-});
-$("#mask").addEventListener("click", closeDrawer);
-$("#close").addEventListener("click", closeDrawer);
-document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
-
-let qh;
-$("#q").addEventListener("input", e => {
-  clearTimeout(qh);
-  const v = e.target.value;
-  qh = setTimeout(() => { curQ = v; renderGrid(); }, 90);
-});
-
-(async function init(){
-  const shown = location.protocol === "file:"
-    ? "本地文件（离线预览）"
-    : (location.host + location.pathname).replace(/index\.html$/, "").replace(/\/$/, "");
-  $("#srcHost").textContent = shown;
+(async function(){
   try {
     if (window.__IMPI_INLINE__){
       PKGS = norm(window.__IMPI_INLINE__);
@@ -485,16 +479,17 @@ $("#q").addEventListener("input", e => {
       PKGS = norm(await r.json());
     }
   } catch (err){
-    $("#grid").innerHTML = '<div class="empty"><b>索引读不到</b>' + esc(String(err.message || err)) +
-      "<br>如果你是本地双击打开，需要用本地服务器跑，或者直接看线上版本。</div>";
+    $("#rows").innerHTML = "";
+    $("#empty").hidden = false;
+    $("#empty").innerHTML = "读不到 index.json（" + esc(err.message) + "）。<br>" +
+      "如果是直接双击打开的本地文件，浏览器不允许读本地 json，用仓库里带内联数据的离线版。";
+    $("#cnt").textContent = "0";
     return;
   }
-  $("#nPkgs").textContent = PKGS.length;
-  $("#nCats").textContent = new Set(PKGS.map(p => p.cat)).size;
+  stamp();
   renderChips();
-  renderGrid();
-  const h = decodeURIComponent(location.hash.replace(/^#/, ""));
-  if (h && PKGS.some(p => p.name === h)) openDrawer(h);
+  renderRows();
+  route();
 })();
 </script>
 </body>
