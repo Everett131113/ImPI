@@ -1,5 +1,5 @@
 name: 投稿一个包
-description: 不会 git 也能投——把打好的 zip 拖进来，我这边跑校验后给你开 PR
+description: 不会 git 也能投——把打好的 zip 拖进来，自动校验，通过就发布
 title: "[投稿] "
 labels: ["投稿"]
 body:
@@ -8,12 +8,17 @@ body:
       value: |
         不用会 git，也不用装 Impor。填完下面几栏、把 zip 拖进来就行。
 
-        我这边会跑一遍自动校验，结果贴在下面。通过后我会开一个 PR，你只需要看结果。
+        发出来这个 Issue 就自动开始校验，结果贴在下面：
+        - **校验通过** → 直接进仓库，几秒后 `impor install 你的包名` 就能装
+        - **没通过** → 下面会写清楚哪一条不合格，改完把新 zip 重新拖进来
 
-        **三条硬要求**（缺一条就会被打回）：
-        1. 一句话说清这个包解决什么问题
-        2. 有一段别人能直接粘过去跑的示例
-        3. 说清你跑过什么、得到什么结果——「应该能跑」不算
+        第一次投稿的人，通过后会先开一个 PR，我确认一次之后，以后再投就直接发布。
+
+        **四条硬要求**（缺一条就会被打回）：
+        1. `impor.toml` 的 `[project]` 里必须写 `name`、`version`、`description`——`description` 是包列表页唯一的信息来源，空着没人知道这包干什么
+        2. 一句话说清这个包解决什么问题
+        3. 有一段别人能直接粘过去跑的示例
+        4. 说清你跑过什么、得到什么结果——「应该能跑」不算
 
   - type: input
     id: pkg_name
@@ -66,7 +71,7 @@ body:
     id: pkg_files
     attributes:
       label: 包文件
-      description: 把 包名-版本.zip 直接拖进这个框里。里面只要有源码、impor.toml、README.md
+      description: 把 包名-版本.zip 直接拖进这个框里。里面只要有源码、impor.toml、README.md；impor.toml 的 [project] 别忘了 description
       placeholder: 把 zip 拖到这里
     validations:
       required: true
