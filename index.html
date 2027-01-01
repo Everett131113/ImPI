@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ImPI — Impor 包仓库</title>
 <meta name="description" content="Impor 的包索引：一条命令装进全局库，任何目录都能 import。">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b5fa5'/%3E%3Ctext x='16' y='23' font-size='20' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'%3EI%3C/text%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b5fa5'/%3E%3Cpath d='M0 32 L32 0' stroke='%23fff' stroke-opacity='.13' stroke-width='9'/%3E%3Crect x='13.5' y='7' width='5' height='18' fill='%23fff'/%3E%3Crect x='10' y='7' width='12' height='3.2' rx='1' fill='%23fff'/%3E%3Crect x='10' y='21.8' width='12' height='3.2' rx='1' fill='%23fff'/%3E%3C/svg%3E">
 <style>
 :root{
   --ink:#212529; --ink2:#57606a; --ink3:#6e7781;
@@ -31,7 +31,7 @@ pre code{background:none; border:0; padding:0; font-size:12.5px; line-height:1.6
 .top .wrap{display:flex; align-items:center; gap:18px; height:58px}
 .logo{display:flex; align-items:center; gap:8px; color:var(--ink); text-decoration:none; flex:none}
 .logo:hover{text-decoration:none}
-.mark{width:24px; height:24px; border-radius:5px; background:var(--blue2); color:#fff; font:bold 15px/24px Arial; text-align:center}
+.mark{width:26px; height:26px; flex:none; color:var(--blue2)}
 .logo b{font-size:16px; letter-spacing:.2px}
 .logo i{font-style:normal; color:var(--ink3); font-size:11.5px; margin-left:2px; display:none}
 @media(min-width:760px){.logo i{display:inline}}
@@ -63,6 +63,12 @@ pre code{background:none; border:0; padding:0; font-size:12.5px; line-height:1.6
 .meta{margin:12px 0 0; color:var(--ink3); font-size:12.5px}
 .meta b{color:var(--ink2); font-weight:600}
 .meta code{font-size:11.5px}
+.hero-in{display:grid; grid-template-columns:1fr; gap:16px; align-items:center}
+@media(min-width:920px){.hero-in{grid-template-columns:minmax(0,1fr) 224px; gap:28px}}
+.hero-art{display:none}
+@media(min-width:920px){.hero-art{display:block}}
+.hero-art svg{width:100%; height:auto; display:block}
+.hero-art .ring{animation:none}
 
 /* 两栏 */
 .two{display:grid; grid-template-columns:1fr; gap:20px; padding:24px 20px 40px; align-items:start}
@@ -71,7 +77,8 @@ pre code{background:none; border:0; padding:0; font-size:12.5px; line-height:1.6
 .card:last-child{margin-bottom:0}
 .card-head{display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:12px}
 .card-head h2{margin:0; font-size:16px; font-weight:600}
-.card h3{margin:0 0 8px; font-size:13.5px; font-weight:600}
+.card h3{margin:0 0 8px; font-size:13.5px; font-weight:600; position:relative; padding-left:11px}
+.card h3::before{content:""; position:absolute; left:0; top:2px; bottom:2px; width:3px; border-radius:2px; background:var(--blue2)}
 .card p{margin:0 0 10px; color:var(--ink2); font-size:13px; line-height:1.65}
 .card p:last-child{margin-bottom:0}
 .pill{font-size:11.5px; color:var(--ink3); background:var(--bg3); border:1px solid var(--line2); border-radius:10px; padding:1px 8px}
@@ -79,9 +86,12 @@ pre code{background:none; border:0; padding:0; font-size:12.5px; line-height:1.6
 /* 分类 */
 .chips{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px}
 .chip{
-  font-size:12.5px; padding:3px 10px; border-radius:12px; cursor:pointer;
+  font-size:12.5px; padding:3px 10px 3px 8px; border-radius:12px; cursor:pointer;
   color:var(--ink2); background:#fff; border:1px solid var(--line); user-select:none;
+  display:inline-flex; align-items:center; gap:6px;
 }
+.chip::before{content:""; width:5px; height:5px; border-radius:50%; background:#8cc4e8; flex:none}
+.chip.on::before{background:var(--blue2)}
 .chip:hover{border-color:#8cc4e8; color:var(--blue)}
 .chip.on{background:var(--blue-bg); border-color:#a8d3ec; color:var(--blue2); font-weight:600}
 
@@ -127,6 +137,7 @@ pre code{background:none; border:0; padding:0; font-size:12.5px; line-height:1.6
 footer{border-top:1px solid var(--line2); background:var(--bg2); padding:22px 0 28px; color:var(--ink3); font-size:12.5px}
 footer .wrap{display:flex; flex-wrap:wrap; gap:14px; justify-content:space-between}
 footer a{color:var(--ink2)}
+.foot-brand{display:inline-flex; align-items:center; gap:7px; color:var(--blue2)}
 
 /* 详情面板 */
 #mask{position:fixed; inset:0; background:rgba(27,31,36,.42); opacity:0; pointer-events:none; transition:opacity .16s; z-index:40}
@@ -180,7 +191,10 @@ dl.meta2 dd{margin:2px 0 0; color:var(--ink); word-break:break-all}
 
 <header class="top">
   <div class="wrap">
-    <a class="logo" href="#" title="ImPI 首页"><span class="mark">I</span><b>ImPI</b><i>The Impor Package Index</i></a>
+    <a class="logo" href="#" title="ImPI 首页">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="currentColor"/><path d="M0 32 L32 0" stroke="#fff" stroke-opacity=".13" stroke-width="9"/><rect x="13.5" y="7" width="5" height="18" fill="#fff"/><rect x="10" y="7" width="12" height="3.2" rx="1" fill="#fff"/><rect x="10" y="21.8" width="12" height="3.2" rx="1" fill="#fff"/></svg>
+      <b>ImPI</b><i>The Impor Package Index</i>
+    </a>
     <div class="tsr"><input id="q" type="search" placeholder="搜索项目" autocomplete="off" aria-label="搜索项目"></div>
     <nav class="links">
       <a href="#browse">浏览</a>
@@ -191,17 +205,41 @@ dl.meta2 dd{margin:2px 0 0; color:var(--ink); word-break:break-all}
 </header>
 
 <section class="hero">
-  <div class="wrap">
-    <h1>ImPI</h1>
-    <p class="sub">Impor 的包索引 —— 你做的库，别人一条命令装上，任何目录都能 import。</p>
-    <div class="big">
-      <input id="q2" type="search" placeholder="搜索项目名，或者它解决什么问题" autocomplete="off" aria-label="搜索项目">
-      <button id="go">搜索</button>
+  <div class="wrap hero-in">
+    <div class="hero-txt">
+      <h1>ImPI</h1>
+      <p class="sub">Impor 的包索引 —— 你做的库，别人一条命令装上，任何目录都能 import。</p>
+      <div class="big">
+        <input id="q2" type="search" placeholder="搜索项目名，或者它解决什么问题" autocomplete="off" aria-label="搜索项目">
+        <button id="go">搜索</button>
+      </div>
+      <p class="meta">
+        <b id="nP">—</b> 个项目 · <b id="nR">—</b> 个版本 · <span id="nC">7</span> 个分类 ·
+        源 <code id="srcHost">…</code>
+      </p>
     </div>
-    <p class="meta">
-      <b id="nP">—</b> 个项目 · <b id="nR">—</b> 个版本 · <span id="nC">7</span> 个分类 ·
-      源 <code id="srcHost">…</code>
-    </p>
+    <div class="hero-art" aria-hidden="true">
+      <svg viewBox="0 0 232 208">
+        <!-- 主标志 -->
+        <rect x="50" y="20" width="132" height="132" rx="29" fill="#0b5fa5"/>
+        <path d="M50 152 L182 20" stroke="#fff" stroke-opacity=".12" stroke-width="15"/>
+        <rect x="108" y="52" width="16" height="68" fill="#fff"/>
+        <rect x="94" y="52" width="44" height="11" rx="5.5" fill="#fff"/>
+        <rect x="94" y="109" width="44" height="11" rx="5.5" fill="#fff"/>
+        <!-- 周围的小包 -->
+        <g fill="#cbe4f5">
+          <rect x="4" y="86" width="32" height="32" rx="8"/>
+          <rect x="192" y="122" width="38" height="38" rx="10"/>
+        </g>
+        <rect x="199" y="26" width="26" height="26" rx="7" fill="#e3f0fa"/>
+        <path d="M36 102 h12" stroke="#9bc4e0" stroke-width="2" stroke-dasharray="3 3"/>
+        <path d="M192 141 h-12" stroke="#9bc4e0" stroke-width="2" stroke-dasharray="3 3"/>
+        <!-- 下落箭头 -->
+        <path d="M116 160 v18" stroke="#9bc4e0" stroke-width="2.5"/>
+        <path d="M108 172 l8 9 8-9" fill="none" stroke="#9bc4e0" stroke-width="2.5" stroke-linecap="round"/>
+        <rect x="88" y="184" width="56" height="9" rx="4.5" fill="#e3f0fa"/>
+      </svg>
+    </div>
   </div>
 </section>
 
@@ -256,7 +294,10 @@ impor installed</code></pre>
 
 <footer>
   <div class="wrap">
-    <span>ImPI · Impor 的包索引 · MIT</span>
+    <span class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true" style="width:18px;height:18px"><rect width="32" height="32" rx="7" fill="currentColor"/><rect x="13.5" y="7" width="5" height="18" fill="#fff"/><rect x="10" y="7" width="12" height="3.2" rx="1" fill="#fff"/><rect x="10" y="21.8" width="12" height="3.2" rx="1" fill="#fff"/></svg>
+      <span>ImPI · Impor 的包索引 · MIT</span>
+    </span>
     <span>
       <a href="https://github.com/Everett131113/ImPI" target="_blank" rel="noopener">仓库</a> ·
       <a href="https://github.com/Everett131113/ImPI/tree/main/src" target="_blank" rel="noopener">源码镜像</a> ·
