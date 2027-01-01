@@ -45,13 +45,19 @@ jobs:
           ISSUE_NO: ${{ github.event.issue.number || inputs.issue }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          set -e
+          set +e
           echo "Issue #$ISSUE_NO"
           if [ "$DRY_RUN" = "true" ]; then
             python tools/check_issue.py "$ISSUE_NO" --dry-run
           else
             python tools/check_issue.py "$ISSUE_NO"
           fi
+          code=$?
+          if [ "$DRY_RUN" != "true" ] && [ "$code" = "2" ]; then
+            echo "::notice::校验没通过，原因已回帖到 Issue"
+            exit 0
+          fi
+          exit $code
 
       - name: 回帖失败说明
         if: failure()
@@ -60,4 +66,4 @@ jobs:
           ISSUE_NO: ${{ github.event.issue.number || inputs.issue }}
         run: |
           gh issue comment "$ISSUE_NO" --repo "$GITHUB_REPOSITORY" \
-            --body "自动发布这一步失败了（脚本异常，不是你的包有问题）。日志：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            --body "自动发布这一步出了意外（脚本本身出错，不是你的包有问题）。日志：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
