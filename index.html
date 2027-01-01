@@ -184,8 +184,22 @@
   .btn.primary:hover{filter:brightness(1.08)}
   .warnbox{margin-top:14px;border:1px solid rgba(255,180,84,.28);background:rgba(255,180,84,.08);border-radius:10px;padding:11px 13px;font-size:12.5px;color:#e8c48a;line-height:1.6}
 
-  footer{border-top:1px solid var(--line);padding:26px 0 40px;color:var(--dim2);font-size:12.5px}
-  footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+  .band{
+    margin:0 auto 40px;max-width:1180px;padding:0 28px;
+  }
+  .band .box{
+    position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap;
+    background:linear-gradient(120deg,rgba(125,107,255,.16),rgba(63,169,255,.10) 55%,rgba(20,23,34,.6));
+    border:1px solid var(--line2);border-radius:18px;padding:24px 26px;
+  }
+  .band .box::after{
+    content:"";position:absolute;right:-60px;top:-80px;width:260px;height:260px;border-radius:50%;
+    background:radial-gradient(circle,rgba(125,107,255,.35),transparent 70%);pointer-events:none;
+  }
+  .band h3{margin:0 0 5px;font-size:17px;font-weight:700;color:#fff}
+  .band p{margin:0;color:var(--dim);font-size:13.5px;max-width:620px}
+  .band .go{display:flex;gap:10px;flex-wrap:wrap;position:relative;z-index:1}
+  footer{border-top:1px solid var(--line);padding:26px 0 40px;color:var(--dim2);font-size:12.5px}  footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
   footer a{color:var(--dim);border-bottom:1px solid var(--line2)}
   footer a:hover{color:var(--text)}
 
@@ -259,6 +273,19 @@
   <div class="x"><button id="close" aria-label="关闭">✕</button></div>
   <div class="inner" id="dbody"></div>
 </aside>
+
+<section class="band">
+  <div class="box">
+    <div>
+      <h3>你也有个库？</h3>
+      <p>不会 git 也行。把打好的 zip 拖进一个 Issue，我跑一遍自动校验后给你开 PR——包名对不上、缺 description、混了编译产物，都会当场说出来。</p>
+    </div>
+    <div class="go">
+      <a class="btn primary" href="https://github.com/Everett131113/ImPI/issues/new?template=submit_package.yml" target="_blank" rel="noopener">投稿一个包</a>
+      <a class="btn" href="https://github.com/Everett131113/ImPI/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">先看要求</a>
+    </div>
+  </div>
+</section>
 
 <footer>
   <div class="wrap">
