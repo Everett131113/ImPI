@@ -73,7 +73,7 @@ def gh(path, method="GET", data=None, raw=False):
     body = json.dumps(data).encode() if data is not None else None
     req = urllib.request.Request("https://api.github.com" + path, data=body, method=method)
     req.add_header("Authorization", "Bearer " + TOKEN)
-    req.add_header("Accept", "application/vnd.github+json")
+    req.add_header("Accept", "application/vnd.github.raw" if raw else "application/vnd.github+json")
     req.add_header("User-Agent", "impi-check")
     if body:
         req.add_header("Content-Type", "application/json")
