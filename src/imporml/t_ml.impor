@@ -1,0 +1,12 @@
+// t_ml.impor — C 后端直接编 ImporML 门面（W3 关键判定）
+
+import imporml as ai
+
+ai.set_seed(7)
+var x = ai.tensor([[1.0, 2.0], [3.0, 4.0]])
+var w = ai.tensor([[0.5], [0.25]])
+var y = ai.matmul(x, w)
+print(y)
+var s = ai.softmax(ai.array([1.0, 2.0, 3.0]))
+print(s)
+print(ai.sum_all(ai.ones([2, 3])))

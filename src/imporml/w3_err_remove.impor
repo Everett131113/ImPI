@@ -1,0 +1,4 @@
+// w3_err_remove.impor — arrremove 找不到元素时必须抛 ValueError（两端一致）
+print("before")
+var r = arrremove([1, 2], 9)
+print(r)

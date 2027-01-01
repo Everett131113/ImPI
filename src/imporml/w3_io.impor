@@ -1,0 +1,26 @@
+// w3_io.impor — 文件/转换/字节内建双端对拍（W3-3，5.18.17）
+
+var p = "C:/Users/41482/AppData/Local/Temp/w3io_probe.txt"
+
+print(write_file(p, "hello\nworld"))
+print(file_exists(p))
+print(file_size(p))
+print(read_file(p))
+print(append_file(p, "-x"))
+print(file_size(p))
+print(remove_file(p))
+print(file_exists(p))
+print(read_file(p))
+print(remove_file(p))
+
+print(float("12abc"))
+print(float("abc"))
+print(float(3))
+print(float(true))
+print(num("42"))
+print(num(" -7 "))
+print(to_float("4.5"))
+print(strbyte("A中", 0))
+print(strbyte("A中", 1))
+print(strbyte("A中", 5))
+print(strbytes("AB"))

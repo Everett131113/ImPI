@@ -1,0 +1,6 @@
+// t_imp.impor — C 后端跨文件 import 探针（W3 前置判定）
+
+import t_lib as L
+
+print(L.addone(41))
+print(L.greeter)

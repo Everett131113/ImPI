@@ -1,0 +1,19 @@
+// w3_rng2.impor — 定位 demo_multiclass 的起点差异：数据 → 张量 → 首次前向
+import imporml as ai
+
+ai.set_seed(21)
+var centers = [[0.0, 0.0], [3.0, 0.0], [1.5, 3.0]]
+var rows = []
+var i = 0
+while i < 90
+    var c = i % 3
+    var ctr = centers[c]
+    arrappend(rows, [ctr[0] + ai.randf() * 1.2 - 0.6, ctr[1] + ai.randf() * 1.2 - 0.6])
+    i += 1
+var xs = ai.tensor(rows)
+print("shape", xs.rows, xs.cols)
+print("f0", xs.data[0], xs.data[1], xs.data[2], xs.data[3], xs.data[178], xs.data[179])
+var model = ai.mlp([2, 10, 3], "tanh")
+var logits = model.forward(xs)
+print("logits0", logits.data[0], logits.data[1], logits.data[2])
+print("logitsN", logits.data[267], logits.data[268], logits.data[269])

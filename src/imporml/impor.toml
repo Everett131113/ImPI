@@ -1,0 +1,19 @@
+[project]
+name = "imporml"
+version = "0.9.0"
+description = "用 Impor 写的迷你 ML 框架：张量/自动求导/层/优化器/训练循环/模型导出"
+tags = ["ml", "tensor", "autograd", "nn", "train"]
+entry = "imporml.impor"
+sandbox_default = true
+
+[module_search_paths]
+paths = ["./"]
+
+# 纯 Impor 实现，不依赖 imporai.dll，也不依赖其他大库
+[dependencies]
+
+# 说明：本库故意不放 __pkg__.impor。
+#   pkg\<名>\ 下 __pkg__.impor 的命中优先级高于 <名>.impor，而这里如果放一份
+#   「转发」用的 __pkg__.impor（import imporml as ml + export ml），本目录里
+#   `import imporml` 会指回自己，形成自指。所以包入口直接写 imporml.impor。
+#   旧名 imporworkai.impor 与它是逐字节镜像，由 tools/gen_ai_ns.py 同步。

@@ -1,0 +1,55 @@
+// w3_e2e.impor — W3 端到端：CSV → iwai_pipe → 张量 → 训练 → .iwa 存取 → 读回比对
+// 目的：验证「数据进（文件）+ 训练 + 模型出（文件）」在解释器与 C 后端逐字节一致。
+import imporml as ai
+import iwai_pipe as pipe
+
+ai.set_seed(3)
+
+// 1) 造 CSV（XOR 四条）
+var csv = "x1,x2,y\n0.0,0.0,0.0\n0.0,1.0,1.0\n1.0,0.0,1.0\n1.0,1.0,0.0\n"
+filewrite("w3_demo.csv", csv)
+
+// 2) pipe 读回（跳过 1 行表头）
+var rows = pipe.read_csv_text("w3_demo.csv", 1)
+print("rows", len(rows))
+print("row0", rows[0])
+
+// 3) 前两列当特征，最后一列当标签
+var xr = []
+var yr = []
+for r in rows
+    arrappend(xr, [to_num(r[0]), to_num(r[1])])
+    arrappend(yr, [to_num(r[2])])
+var x = ai.tensor(xr)
+var y = ai.tensor(yr)
+print("x", x.shape(), "y", y.shape())
+
+// 4) 训练 200 epoch
+var model = ai.mlp([2, 8, 1], "tanh")
+var opt = ai.adam(model.params(), 0.05)
+var e = 0
+while e < 200
+    var logits = model.forward(x)
+    var loss = ai.bce_logits(logits, y)
+    opt.zero_grad()
+    loss.backward()
+    opt.step()
+    e += 1
+var p1 = model.forward(x)
+print("p", p1.flat())
+
+// 5) 存 .iwa 再读回
+var n = ai.io.save_params("w3_model.iwa", model.params())
+print("saved", n)
+var loaded = ai.io.load_params("w3_model.iwa")
+print("loaded", len(loaded), loaded[0].rows, loaded[0].cols)
+
+// 6) 读回的参数灌进新模型，前向结果必须完全一致
+var model2 = ai.mlp([2, 8, 1], "tanh")
+ai.io.load_into("w3_model.iwa", model2.params())
+var p2 = model2.forward(x)
+print("p2", p2.flat())
+if p1.at(0, 0) == p2.at(0, 0)
+    print("roundtrip exact")
+else
+    print("roundtrip drift")

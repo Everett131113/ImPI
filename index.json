@@ -216,6 +216,15 @@
         "url": "impordb-0.1.1-beta.zip"
       }
     },
+    "imporml": {
+      "0.9.0": {
+        "description": "用 Impor 写的迷你 ML 框架：张量/自动求导/层/优化器/训练循环/模型导出",
+        "entry": "imporml.impor",
+        "module": "imporml",
+        "sha256": "4ee2bb5cd83dc13ae67db69cfe5100f5e0279506ba545f4b7b2adf3e13452dd2",
+        "url": "imporml-0.9.0.zip"
+      }
+    },
     "impornet": {
       "1.1.1": {
         "description": "网络层：后端自举、统一返回形状、失败可见；含直连 HTTP、WebSocket、离线队列",

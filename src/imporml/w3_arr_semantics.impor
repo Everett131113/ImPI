@@ -1,0 +1,12 @@
+// t_arr.impor — arrinsert / arrremove 是「返回新数组」，必须接返回值
+var a = [1, 2, 3]
+set a = arrinsert(a, 0, 9)
+print("insert 后 len=" + to_str(len(a)) + " a=" + to_str(a))
+
+var b = [1, 2, 3]
+set b = arrremove(b, 2)
+print("remove 后 len=" + to_str(len(b)) + " b=" + to_str(b))
+
+var c = [1, 2, 3]
+arrappend(c, 7)
+print("append 后 len=" + to_str(len(c)) + " c=" + to_str(c))
